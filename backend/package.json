@@ -12,7 +12,7 @@
     "dev": "node --watch src/server.js",
     "perf": "node test/perf.mjs",
     "reset-db": "node src/db/reset.js",
-    "test": "node --test --test-reporter=spec --test-concurrency=1 test/api.test.js test/claude-mock.test.js test/report-cases.test.js test/openai-mock.test.js test/push.test.js test/ai-tools.test.js"
+    "test": "node --test --test-reporter=spec --test-concurrency=1 test/api.test.js test/meal.test.js test/claude-mock.test.js test/report-cases.test.js test/openai-mock.test.js test/push.test.js test/ai-tools.test.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",

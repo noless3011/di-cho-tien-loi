@@ -1,0 +1,76 @@
+// Kiểm thử UC07 (công thức), UC08 (kế hoạch bữa ăn), UC09 (gợi ý món) trên server thật với CSDL tạm.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const PORT = 4200 + Math.floor(Math.random() * 90);
+const BASE = `http://127.0.0.1:${PORT}/it4788`;
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dctl-meal-'));
+let proc, token, logs = '';
+
+before(async () => {
+  proc = spawn(process.execPath, ['src/server.js'], {
+    cwd: path.resolve(import.meta.dirname, '..'),
+    env: { ...process.env, PORT: String(PORT), DATA_DIR, AI_PROVIDER: 'offline', BCRYPT_ROUNDS: '4', DATABASE_URL: '' },
+  });
+  proc.stdout.on('data', (d) => (logs += d));
+  proc.stderr.on('data', (d) => (logs += d));
+  for (let i = 0; i < 120; i++) {
+    try { if ((await fetch(`${BASE}/health`)).ok) break; } catch { /* chưa sẵn sàng */ }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  token = (await api('POST', '/user/login', { email: 'leader@gmail.com', password: '123456' })).data?.accessToken;
+  assert.ok(token, `Server không khởi động được:\n${logs}`);
+});
+after(() => {
+  proc?.kill();
+  fs.rmSync(DATA_DIR, { recursive: true, force: true });
+});
+
+async function api(method, p, body) {
+  const res = await fetch(BASE + p, {
+    method,
+    headers: { ...(token && { Authorization: `Bearer ${token}` }), ...(body && { 'Content-Type': 'application/json' }) },
+    body: body && JSON.stringify(body),
+  });
+  return { status: res.status, ...(await res.json()) };
+}
+const newRecipe = async (extra) => {
+  const r = await api('POST', '/recipe', { foodName: 'Táo', name: 'Món thử', description: 'Mô tả', htmlContent: '<p>Bước 1</p>', ...extra });
+  assert.equal(r.code, '00357', JSON.stringify(r));
+  return r.data.recipe;
+};
+const newPlan = async (body) => {
+  const r = await api('POST', '/meal', { period: 'tối', ...body });
+  assert.equal(r.code, '00322', JSON.stringify(r));
+  return r.data.plan;
+};
+
+test('nguyên liệu chính luôn được tính khi gợi ý món và kiểm tra nguyên liệu', async () => {
+  // Tủ lạnh mẫu có Gạo, không có Cá hồi.
+  const r = await newRecipe({ foodName: 'Cá hồi', name: 'Cơm cá hồi', ingredients: [{ foodName: 'Gạo', quantity: 0.1 }] });
+  const s = (await api('GET', '/recipe/suggest')).data.suggestions.find((x) => x.recipe.id === r.id);
+  assert.equal(s.canCook, false);
+  assert.deepEqual([s.availableIngredients, s.totalIngredients], [1, 2]);
+  const plan = await newPlan({ recipeId: r.id, timestamp: '2030-01-05' });
+  const miss = await api('POST', '/meal/missing-to-shopping', { planId: plan.id, newListName: 'Mua cá' });
+  assert.deepEqual(miss.data.list.items.map((i) => i.food.name), ['Cá hồi']);
+});
+
+test('đổi nguyên liệu chính: cập nhật danh sách nguyên liệu và kế hoạch đã lên', async () => {
+  const r = await newRecipe({ foodName: 'Cá hồi', ingredients: [{ foodName: 'Gạo', quantity: 0.1 }] });
+  await newPlan({ recipeId: r.id, timestamp: '2030-01-06' });
+  const u = (await api('PUT', '/recipe', { recipeId: r.id, newFoodName: 'Tôm' })).data.recipe;
+  assert.deepEqual(u.ingredients.map((i) => i.food.name).sort(), ['Gạo', 'Tôm']);
+  assert.equal((await api('GET', '/meal?date=2030-01-06')).data.mealPlans[0].food.name, 'Tôm');
+});
+
+test('gợi ý món thay đổi khi tủ lạnh thay đổi', async () => {
+  const canh = async () => (await api('GET', '/recipe/suggest')).data.suggestions.find((x) => x.recipe.name === 'Canh tôm rau muống');
+  assert.equal((await canh()).canCook, false);
+  assert.equal((await api('POST', '/fridge', { foodName: 'Rau muống', quantity: 2, useWithin: '2035-01-01' })).code, '00202');
+  assert.equal((await canh()).canCook, true);
+});
