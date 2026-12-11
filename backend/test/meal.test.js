@@ -74,3 +74,26 @@ test('gợi ý món thay đổi khi tủ lạnh thay đổi', async () => {
   assert.equal((await api('POST', '/fridge', { foodName: 'Rau muống', quantity: 2, useWithin: '2035-01-01' })).code, '00202');
   assert.equal((await canh()).canCook, true);
 });
+
+test('ngày, ID và số lượng không hợp lệ trả về mã lỗi nghiệp vụ, không phải lỗi máy chủ', async () => {
+  const meal = { foodName: 'Táo', period: 'tối' };
+  const recipe = { foodName: 'Táo', name: 'Món', description: 'd', htmlContent: '<p>x</p>' };
+  const cases = [
+    ['GET', '/meal?date=abc', null, '00315'],
+    ['GET', '/meal?from=2026-13-45', null, '00315'],
+    ['GET', '/meal/ingredients?date=abc', null, '00315'],
+    ['POST', '/meal/missing-to-shopping', { date: 'abc' }, '00315'],
+    ['POST', '/meal', { ...meal, timestamp: '2026-02-31' }, '00315'],
+    ['POST', '/meal', { ...meal, timestamp: '2026-13-45' }, '00315'],
+    ['GET', '/recipe?foodId=abc', null, '00350'],
+    ['GET', '/recipe/99999999999999999999', null, '00372'],
+    ['DELETE', '/meal', { planId: '99999999999999999999' }, '00324'],
+    ['POST', '/recipe', { ...recipe, ingredients: [{ foodName: 'Táo', quantity: 1e12 }] }, '00349'],
+    ['POST', '/recipe', { ...recipe, ingredients: [{ foodName: 'Táo', quantity: 0.0001 }] }, '00349'],
+  ];
+  for (const [method, p, body, code] of cases) {
+    const r = await api(method, p, body);
+    assert.deepEqual([r.status, r.code], [400, code], `${method} ${p} ${JSON.stringify(body)}`);
+  }
+  assert.equal((await api('GET', '/meal?date=2028-02-29')).code, '00348'); // năm nhuận
+});
