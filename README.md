@@ -4,6 +4,29 @@
 
 - Ứng dụng: Flutter · Backend: Node.js 20 + Express 5 · CSDL: PostgreSQL · Push: Firebase Cloud Messaging
 
+## Cài đặt và chạy
+
+Cần cài: **Node.js 20+**, **Flutter SDK 3.38+** (kèm Android Studio + Android SDK nếu chạy Android), **Git**.
+Không cần cài PostgreSQL: backend dùng PostgreSQL nhúng (PGlite) nếu chưa cấu hình `DATABASE_URL`.
+
+```bash
+git clone git@gitlab-ssh.nqtuan0192.me:nhom-9/nhom-9-20261-di-cho-tien-loi.git
+cd nhom-9-20261-di-cho-tien-loi
+run.bat                      # Windows: mở backend (cửa sổ riêng) + app web
+```
+
+Hoặc chạy riêng:
+
+```bash
+cd backend  && npm install && npm run dev     # http://localhost:3001/it4788
+cd frontend && flutter pub get && flutter run -d chrome
+```
+
+Tài khoản mẫu (mật khẩu `123456`): `leader@gmail.com`, `member@gmail.com`, `admin@gmail.com` (quản trị).
+Mã xác minh email in ra cửa sổ backend.
+
+Hướng dẫn viết module: **`backend/src/core/README.md`** (backend) và **`frontend/README.md`** (app).
+
 ## Phân công
 
 | Thành viên | MSSV | Phụ trách | Danh sách công việc |

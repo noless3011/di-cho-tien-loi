@@ -1,0 +1,29 @@
+{
+  "name": "di-cho-tien-loi-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend ứng dụng Đi chợ tiện lợi - Nhóm 9 IT4788",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "migrate": "node src/core/cli.js migrate",
+    "seed": "node src/core/cli.js seed",
+    "reset-db": "node src/core/cli.js reset",
+    "test": "node --test --test-concurrency=1 \"test/**/*.test.js\""
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.5.17",
+    "bcryptjs": "^3.0.3",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "jsonwebtoken": "^9.0.3",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.1",
+    "pg": "^8.23.1"
+  }
+}

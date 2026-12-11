@@ -1,19 +1,5 @@
 # frontend/lib/core
 
-Lõi ứng dụng: theme, điều hướng, ApiClient, lưu token, widget dùng chung, đa ngữ.
+Phần dùng chung của ứng dụng. **Người phụ trách:** Nguyễn Quang Thịnh. Cần sửa thì nhắn Thịnh.
 
-**Người phụ trách:** Nguyễn Quang Thịnh  
-**Kiểm thử chéo:** Phạm Quang Khánh
-
-
-## Nội dung
-
-- theme/
-- router/
-- network/
-- storage/
-- widgets/
-- l10n/
-
-
-Xem chi tiết công việc trong `docs/tasks/`.
+Hướng dẫn dùng và cách bắt đầu module của bạn: xem `frontend/README.md`.
