@@ -250,7 +250,12 @@ export async function listRecipes(actor, q = {}) {
   const [cond, p] = scopeSql(actor, 'r', 1);
   const where = [cond];
   const params = [...p];
-  if (!isBlank(q.q)) { params.push(`%${String(q.q).toLowerCase()}%`); where.push(`lower(r.name) LIKE $${params.length}`); }
+  if (!isBlank(q.q)) {
+    // Tìm theo tên món, mô tả hoặc tên nguyên liệu chính; ký tự %, _ người dùng gõ được hiểu là chữ thường.
+    params.push(`%${str(q.q).toLowerCase().replace(/[\\%_]/g, '\\$&')}%`);
+    const k = `$${params.length}`;
+    where.push(`(lower(r.name) LIKE ${k} OR lower(r.description) LIKE ${k} OR EXISTS (SELECT 1 FROM foods f WHERE f.id = r.food_id AND lower(f.name) LIKE ${k}))`);
+  }
   if (!isBlank(q.foodId)) {
     params.push(safeId(q.foodId) ?? fail(400, '00350', 'Vui lòng cung cấp một ID thực phẩm hợp lệ'));
     where.push(`(r.food_id = $${params.length} OR EXISTS (SELECT 1 FROM recipe_ingredients i WHERE i.recipe_id = r.id AND i.food_id = $${params.length}))`);

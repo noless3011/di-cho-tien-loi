@@ -97,3 +97,13 @@ test('ngày, ID và số lượng không hợp lệ trả về mã lỗi nghiệ
   }
   assert.equal((await api('GET', '/meal?date=2028-02-29')).code, '00348'); // năm nhuận
 });
+
+test('tìm công thức theo tên món, mô tả và nguyên liệu chính', async () => {
+  const search = async (q) => (await api('GET', `/recipe?q=${encodeURIComponent(q)}`)).data.recipes.map((r) => r.name);
+  assert.deepEqual(await search('bông cải'), ['Bò xào bông cải']); // tên món
+  assert.deepEqual(await search('đậm đà'), ['Gà kho gừng']); // mô tả
+  assert.deepEqual(await search(' Thịt bò '), ['Bò xào bông cải']); // nguyên liệu chính
+  assert.deepEqual(await search('%'), []);
+  await newRecipe({ name: 'Nước ép 100% táo' });
+  assert.deepEqual(await search('100%'), ['Nước ép 100% táo']);
+});
