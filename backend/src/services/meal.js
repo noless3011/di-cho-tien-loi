@@ -27,7 +27,8 @@ const cleanHtml = (html) =>
   sanitizeHtml(String(html ?? ''), {
     allowedTags: sanitizeHtml.defaults.allowedTags.concat(['img', 'h1', 'h2']),
     allowedAttributes: { a: ['href', 'title'], img: ['src', 'alt'] },
-    allowedSchemes: ['http', 'https', 'data'],
+    allowedSchemes: ['http', 'https'],
+    allowedSchemesByTag: { img: ['http', 'https', 'data'] }, // ảnh nhúng được phép, liên kết data: thì không
   });
 
 /** timestamp -> {plan_date, planned_at}. Chuỗi 'YYYY-MM-DD' được hiểu là ngày theo lịch của người dùng. */
@@ -103,8 +104,12 @@ export async function createMeal(actor, body) {
 
 export async function updateMeal(actor, body) {
   if (isBlank(body.planId)) fail(400, '00332', 'Vui lòng cung cấp một ID kế hoạch!');
-  if (['newFoodName', 'newTimestamp', 'newName', 'newRecipeId'].every((k) => body[k] === undefined))
+  if (['newFoodName', 'newTimestamp', 'newName', 'newRecipeId'].every((k) => body[k] == null))
     fail(400, '00333', 'Vui lòng cung cấp ít nhất một trong các trường sau, newFoodName, newTimestamp, newName');
+  const emptyField = (k) => body[k] != null && isBlank(body[k]); // có gửi nhưng để trống
+  if (emptyField('newFoodName')) fail(400, '00334', 'Vui lòng cung cấp một tên thực phẩm mới hợp lệ!');
+  if (emptyField('newTimestamp')) fail(400, '00335', 'Vui lòng cung cấp một dấu thời gian hợp lệ!');
+  if (emptyField('newName')) fail(400, '00336', 'Vui lòng cung cấp một tên hợp lệ: sáng, trưa, tối!');
   if (!isLeader(actor)) fail(403, '00339', 'Người dùng không phải là quản trị viên nhóm');
   const m = await planById(actor, body.planId, { missing: '00332', notFound: '00337' });
   const patch = {};
@@ -294,15 +299,16 @@ export async function createRecipe(actor, body) {
   if (isBlank(body.foodName)) fail(400, '00350', 'Vui lòng cung cấp một tên thực phẩm hợp lệ');
   const name = str(body.name);
   if (!name || name.length > 150) fail(400, '00351', 'Vui lòng cung cấp một tên công thức hợp lệ');
-  if (body.description != null && typeof body.description !== 'string') fail(400, '00352', 'Vui lòng cung cấp một mô tả công thức hợp lệ');
-  if (body.htmlContent != null && typeof body.htmlContent !== 'string') fail(400, '00353', 'Vui lòng cung cấp nội dung HTML công thức hợp lệ');
+  if (typeof body.description !== 'string' || isBlank(body.description)) fail(400, '00352', 'Vui lòng cung cấp một mô tả công thức hợp lệ');
+  const html = typeof body.htmlContent === 'string' ? cleanHtml(body.htmlContent) : '';
+  if (isBlank(html)) fail(400, '00353', 'Vui lòng cung cấp nội dung HTML công thức hợp lệ');
   const f = await findFood(actor, body.foodName);
   if (!f) fail(404, '00354', 'Không tìm thấy thực phẩm với tên đã cung cấp');
   const ings = await parseIngredients(actor, body.ingredients ?? [], f.id);
   return tx(async () => {
     const r = await insert('recipes', {
       ...scopeCols(actor), food_id: f.id, created_by: actor.id, name,
-      description: str(body.description) ?? '', html_content: cleanHtml(body.htmlContent),
+      description: str(body.description), html_content: html,
     });
     await saveIngredients(r.id, ings);
     await audit(actor, 'recipe.create', 'recipe', r.id, { name });
@@ -329,12 +335,13 @@ export async function updateRecipe(actor, body) {
     patch.name = n;
   }
   if (body.newDescription !== undefined) {
-    if (typeof body.newDescription !== 'string') fail(400, '00362', 'Vui lòng cung cấp một mô tả mới hợp lệ!');
+    if (typeof body.newDescription !== 'string' || isBlank(body.newDescription)) fail(400, '00362', 'Vui lòng cung cấp một mô tả mới hợp lệ!');
     patch.description = body.newDescription.trim();
   }
   if (body.newHtmlContent !== undefined) {
-    if (typeof body.newHtmlContent !== 'string') fail(400, '00363', 'Vui lòng cung cấp nội dung HTML mới hợp lệ!');
-    patch.html_content = cleanHtml(body.newHtmlContent);
+    const html = typeof body.newHtmlContent === 'string' ? cleanHtml(body.newHtmlContent) : '';
+    if (isBlank(html)) fail(400, '00363', 'Vui lòng cung cấp nội dung HTML mới hợp lệ!');
+    patch.html_content = html;
   }
   const ings = body.newIngredients !== undefined ? await parseIngredients(actor, body.newIngredients, patch.food_id ?? r.food_id) : null;
   const row = await tx(async () => {

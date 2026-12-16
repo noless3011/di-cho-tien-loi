@@ -107,3 +107,27 @@ test('tìm công thức theo tên món, mô tả và nguyên liệu chính', asy
   await newRecipe({ name: 'Nước ép 100% táo' });
   assert.deepEqual(await search('100%'), ['Nước ép 100% táo']);
 });
+
+test('trường bắt buộc: tạo công thức và sửa kế hoạch không nhận giá trị trống', async () => {
+  const full = { foodName: 'Táo', name: 'Món', description: 'd', htmlContent: '<p>x</p>' };
+  const create = async (extra) => (await api('POST', '/recipe', { ...full, ...extra })).code;
+  assert.equal(await create({ description: ' ' }), '00352');
+  assert.equal(await create({ htmlContent: undefined }), '00353');
+  assert.equal(await create({ htmlContent: '<script>alert(1)</script>' }), '00353');
+  const plan = await newPlan({ foodName: 'Táo', timestamp: '2030-02-01' });
+  const edit = async (extra) => (await api('PUT', '/meal', { planId: plan.id, ...extra })).code;
+  assert.equal(await edit({}), '00333');
+  assert.equal(await edit({ newFoodName: '' }), '00334');
+  assert.equal(await edit({ newTimestamp: '' }), '00335');
+  assert.equal(await edit({ newName: '' }), '00336');
+  assert.equal(await edit({ newName: 'sáng', newFoodName: null }), '00344');
+});
+
+test('làm sạch HTML: giữ định dạng, chặn script, sự kiện và liên kết javascript:/data:', async () => {
+  const { htmlContent } = await newRecipe({
+    htmlContent: '<h2>Sơ chế</h2><ol><li><b>Rửa</b></li></ol><img src="https://a.vn/x.jpg" onerror="alert(1)"><a href="javascript:alert(1)">a</a><a href="data:text/html,x">b</a>',
+  });
+  assert.ok(htmlContent.includes('<h2>Sơ chế</h2><ol><li><b>Rửa</b></li></ol>'));
+  assert.ok(htmlContent.includes('https://a.vn/x.jpg'));
+  assert.doesNotMatch(htmlContent, /onerror|javascript:|data:/);
+});
