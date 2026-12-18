@@ -117,6 +117,7 @@ class Recipe {
     this.createdById,
     this.createdByName,
     this.ingredients = const [],
+    this.mealPlanCount = 0,
   });
 
   final int id;
@@ -129,6 +130,9 @@ class Recipe {
   final int? createdById;
   final String? createdByName;
   final List<RecipeIngredient> ingredients;
+
+  /// Số bữa ăn đã lên lịch dùng công thức này (chỉ có khi xem chi tiết).
+  final int mealPlanCount;
 
   /// Nguyên liệu ngoài nguyên liệu chính.
   List<RecipeIngredient> get otherIngredients => ingredients.where((i) => i.food.id != food.id).toList();
@@ -149,6 +153,7 @@ class Recipe {
       ingredients: asList(
         j['ingredients'],
       ).map(RecipeIngredient.fromJson).toList(),
+      mealPlanCount: toInt(j['mealPlanCount']),
     );
   }
 }

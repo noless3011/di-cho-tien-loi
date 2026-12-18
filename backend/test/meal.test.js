@@ -131,3 +131,13 @@ test('làm sạch HTML: giữ định dạng, chặn script, sự kiện và li�
   assert.ok(htmlContent.includes('https://a.vn/x.jpg'));
   assert.doesNotMatch(htmlContent, /onerror|javascript:|data:/);
 });
+
+test('xóa công thức đang có trong lịch: báo trước số bữa ăn và xóa kèm', async () => {
+  const r = await newRecipe();
+  await newPlan({ recipeId: r.id, timestamp: '2030-03-01' });
+  await newPlan({ recipeId: r.id, timestamp: '2030-03-02' });
+  assert.equal((await api('GET', `/recipe/${r.id}`)).data.recipe.mealPlanCount, 2);
+  const del = await api('DELETE', '/recipe', { recipeId: r.id });
+  assert.deepEqual([del.code, del.data.deletedMealPlans], ['00376', 2]);
+  assert.equal((await api('GET', '/meal?from=2030-03-01&to=2030-03-02')).data.mealPlans.length, 0);
+});

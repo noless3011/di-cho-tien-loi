@@ -272,7 +272,12 @@ export async function listRecipes(actor, q = {}) {
   return ok('00378', 'Lấy các công thức thành công', pageResult('recipes', await recipeJsonMany(rows), total, pg));
 }
 
-export const getRecipe = async (actor, id) => ok('00378', 'Thành công', { recipe: await recipeJson(await recipeById(actor, id)) });
+/** Chi tiết công thức, kèm số bữa ăn đang dùng để ứng dụng cảnh báo trước khi xóa. */
+export async function getRecipe(actor, id) {
+  const r = await recipeById(actor, id);
+  const { n } = await one('SELECT count(*)::int n FROM meal_plans WHERE recipe_id = $1', [r.id]);
+  return ok('00378', 'Thành công', { recipe: { ...(await recipeJson(r)), mealPlanCount: n } });
+}
 
 export async function suggestRecipes(actor, q = {}) {
   const [cond, p] = scopeSql(actor, '', 1);
@@ -365,9 +370,12 @@ export async function deleteRecipe(actor, body) {
   if (isBlank(body.recipeId)) fail(400, '00372', 'Vui lòng cung cấp một ID công thức hợp lệ');
   const r = await recipeById(actor, body.recipeId);
   if (r.created_by !== actor.id && !isLeader(actor)) fail(403, '00017', 'Chỉ người tạo công thức hoặc trưởng nhóm được xóa.');
-  await query('DELETE FROM recipes WHERE id = $1', [r.id]); // meal_plans theo công thức bị xóa theo (CASCADE)
-  await audit(actor, 'recipe.delete', 'recipe', r.id, { name: r.name });
-  return ok('00376', 'Công thức của bạn đã được xóa thành công');
+  return tx(async () => {
+    const plans = await query('DELETE FROM meal_plans WHERE recipe_id = $1 RETURNING id', [r.id]);
+    await query('DELETE FROM recipes WHERE id = $1', [r.id]);
+    await audit(actor, 'recipe.delete', 'recipe', r.id, { name: r.name, deletedMealPlans: plans.length });
+    return ok('00376', 'Công thức của bạn đã được xóa thành công', { deletedMealPlans: plans.length });
+  });
 }
 
 export { findFoodById };
