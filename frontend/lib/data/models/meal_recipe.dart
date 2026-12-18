@@ -130,6 +130,12 @@ class Recipe {
   final String? createdByName;
   final List<RecipeIngredient> ingredients;
 
+  /// Nguyên liệu ngoài nguyên liệu chính.
+  List<RecipeIngredient> get otherIngredients => ingredients.where((i) => i.food.id != food.id).toList();
+
+  /// Lượng cần của nguyên liệu chính; null = không ghi lượng.
+  double? get mainQuantity => ingredients.where((i) => i.food.id == food.id).firstOrNull?.quantity;
+
   factory Recipe.fromJson(Json j) {
     final by = j['createdBy'] is Map ? asJson(j['createdBy']) : null;
     return Recipe(

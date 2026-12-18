@@ -70,8 +70,13 @@ class _View extends StatelessWidget {
                   Text(r.description, style: const TextStyle(fontSize: 15)),
                   if (r.createdByName != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Người tạo: ${r.createdByName}', style: const TextStyle(color: AppColor.muted))),
                   const SectionTitle('Nguyên liệu'),
-                  ListTile(dense: true, leading: const Icon(Icons.star, color: AppColor.warning), title: Text('${r.food.name} (nguyên liệu chính)')),
-                  for (final i in r.ingredients)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.star, color: AppColor.warning),
+                    title: Text('${r.food.name} (nguyên liệu chính)'),
+                    trailing: r.mainQuantity == null ? null : NumText(fmtQtyUnit(r.mainQuantity!, r.food.unit)),
+                  ),
+                  for (final i in r.otherIngredients)
                     ListTile(
                       dense: true,
                       leading: const Icon(Icons.circle, size: 8),

@@ -39,12 +39,14 @@ class MealService {
     if (existing == null) {
       return _repo.createRecipe(foodName: foodName, name: name.trim(), description: description.trim(), html: html, ingredients: ingredients);
     }
+    // Ô nhập chỉ là văn bản thuần: cách làm không đổi thì không gửi lại, để giữ định dạng gốc (in đậm, danh sách, ảnh...).
+    final stepsChanged = instructions.trim() != htmlToText(existing.htmlContent);
     return _repo.updateRecipe(
       existing.id,
       foodName: foodName != existing.food.name ? foodName : null,
       name: name.trim(),
       description: description.trim(),
-      html: html,
+      html: stepsChanged ? html : null,
       ingredients: ingredients,
     );
   }
