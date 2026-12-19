@@ -84,16 +84,27 @@ class _MealPlanActionState extends State<MealPlanAction> {
             },
             label: 'Kiểm tra nguyên liệu',
           ),
-          const SizedBox(height: 16),
-          OutlineButton(
-            onPressed: () {
-              Navigator.pop(context, 'view_recipe');
-            },
-            backgroundColor: AppColor.blue50,
-            label: 'Xem công thức',
-            labelColor: AppColor.blue500,
-          ),
+          if (widget.meal.recipeId != null) ...[
+            const SizedBox(height: 16),
+            OutlineButton(
+              onPressed: () {
+                Navigator.pop(context, 'view_recipe');
+              },
+              backgroundColor: AppColor.blue50,
+              label: 'Xem công thức',
+              labelColor: AppColor.blue500,
+            ),
+          ],
           if (widget.isLeader) ...[
+            const SizedBox(height: 16),
+            OutlineButton(
+              onPressed: () {
+                Navigator.pop(context, 'edit');
+              },
+              backgroundColor: AppColor.amber50,
+              label: 'Sửa kế hoạch',
+              labelColor: AppColor.amber500,
+            ),
             const SizedBox(height: 16),
             OutlineButton(
               onPressed: () {

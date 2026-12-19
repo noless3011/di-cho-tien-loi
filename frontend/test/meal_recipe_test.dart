@@ -20,6 +20,15 @@ Recipe recipe({int id = 1, String html = '<h2>Sơ chế</h2><ol><li><b>Rửa</b>
       ],
     });
 
+MealPlan plan({int? recipeId = 1}) => MealPlan.fromJson({
+      'id': 9,
+      'date': '2030-01-05',
+      'plannedAt': '2030-01-05T11:00:00Z',
+      'mealPeriod': 'tối',
+      'food': foodJson(1, 'Thịt gà'),
+      'recipe': {'id': recipeId, 'name': 'Gà kho'},
+    });
+
 /// Repository giả: ghi lại tham số để kiểm tra, không gọi mạng.
 class FakeRepo implements MealRecipeRepository {
   Map<Symbol, dynamic>? updated;
@@ -30,6 +39,10 @@ class FakeRepo implements MealRecipeRepository {
     if (i.memberName == #updateRecipe) {
       updated = i.namedArguments;
       return Future.value(recipe());
+    }
+    if (i.memberName == #updateMealPlan) {
+      updated = i.namedArguments;
+      return Future.value(plan());
     }
     if (i.memberName == #recipes) {
       final q = i.namedArguments[#q] as String? ?? '';
@@ -83,6 +96,24 @@ void main() {
     await vm.search(' gà ');
     expect(vm.recipes.length, 20);
     expect(repo.loaded, ['#1', '#2', '#3', 'gà#1']);
+  });
+
+  test('bữa ăn tạo theo thực phẩm không có công thức để mở', () {
+    expect(plan(recipeId: null).recipeId, isNull);
+    expect(plan(recipeId: null).name, 'Gà kho');
+    expect(plan().recipeId, 1);
+  });
+
+  test('sửa kế hoạch chỉ gửi phần thay đổi', () async {
+    final repo = FakeRepo();
+    final meals = MealService(repo);
+    final p = plan();
+    await meals.updateMealPlan(p, recipe: recipe(id: 1), date: p.date, period: p.mealPeriod);
+    expect(repo.updated, isNull); // không đổi gì
+    await meals.updateMealPlan(p, date: DateTime(2030, 1, 6), period: MealPeriod.breakfast);
+    expect(repo.updated, {#recipeId: null, #date: '2030-01-06', #period: 'sáng'});
+    await meals.updateMealPlan(p, recipe: recipe(id: 2), date: p.date, period: p.mealPeriod);
+    expect(repo.updated, {#recipeId: 2, #date: null, #period: null});
   });
 
   test('tách nguyên liệu chính khỏi các nguyên liệu khác', () {

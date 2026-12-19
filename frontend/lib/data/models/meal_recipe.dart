@@ -51,6 +51,8 @@ class MealPlan {
   final DateTime plannedAt;
   final MealPeriod mealPeriod;
   final FoodRef food;
+
+  /// null = bữa ăn tạo theo thực phẩm, không có công thức.
   final int? recipeId;
 
   factory MealPlan.fromJson(Json j) {
@@ -62,7 +64,7 @@ class MealPlan {
       plannedAt: toDate(j['plannedAt']) ?? DateTime.now(),
       mealPeriod: MealPeriod.of(j['mealPeriod']?.toString()),
       food: FoodRef.fromJson(asJson(j['food'])),
-      recipeId: r == null ? null : toInt(r['id']),
+      recipeId: r?['id'] == null ? null : toInt(r!['id']),
     );
   }
 }

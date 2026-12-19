@@ -8,6 +8,7 @@ import '../application/meal_service.dart';
 import '../data/models/meal_recipe.dart';
 import '../data/remote/api_client.dart';
 import '../screens/shared/base_view_model.dart';
+import '../screens/shared/pickers.dart';
 import '../screens/shared/widgets.dart';
 import '../utils/app_colors.dart';
 import '../utils/date_time_utils.dart';
@@ -65,32 +66,48 @@ class CreateMealPlanModalViewModel extends BaseViewModel {
   }) => runSave(
     () => _meals.createMealPlan(recipe: recipe, date: date, period: period),
   );
+
+  Future<MealPlan> updateMealPlan(
+    MealPlan plan, {
+    Recipe? recipe,
+    required DateTime date,
+    required MealPeriod period,
+  }) => runSave(
+    () => _meals.updateMealPlan(plan, recipe: recipe, date: date, period: period),
+  );
 }
 
-/// Thêm bữa ăn: chọn ngày, bữa (sáng/trưa/tối) và món theo công thức hoặc theo thực phẩm.
+/// Thêm bữa ăn (chọn bữa và món theo công thức), hoặc sửa ngày, bữa, món của kế hoạch [existing].
 class CreateMealPlanModal extends StatelessWidget {
-  const CreateMealPlanModal({super.key, required this.date});
+  const CreateMealPlanModal({super.key, required this.date, this.existing});
   final DateTime date;
+  final MealPlan? existing;
 
   @override
   Widget build(BuildContext context) => ChangeNotifierProvider(
     create: (c) => CreateMealPlanModalViewModel(c.read<MealService>())..load(),
-    child: _MealPlanForm(date: date),
+    child: _MealPlanForm(date: date, existing: existing),
   );
 }
 
 class _MealPlanForm extends StatefulWidget {
-  const _MealPlanForm({required this.date});
+  const _MealPlanForm({required this.date, this.existing});
   final DateTime date;
+  final MealPlan? existing;
   @override
   State<_MealPlanForm> createState() => _MealPlanFormState();
 }
 
 class _MealPlanFormState extends State<_MealPlanForm> {
   final _form = GlobalKey<FormState>();
-  late final DateTime _date = widget.date;
-  MealPeriod _mealPeriod = MealPeriod.breakfast;
+  late DateTime _date = widget.date;
+  late MealPeriod _mealPeriod =
+      widget.existing?.mealPeriod ?? MealPeriod.breakfast;
+
+  /// Món vừa chọn; khi sửa mà chưa chọn lại thì giữ món của kế hoạch.
   Recipe? _recipe;
+  int? get _selectedId => _recipe?.id ?? widget.existing?.recipeId;
+  String? get _selectedName => _recipe?.name ?? widget.existing?.name;
   Timer? _debounce;
 
   @override
@@ -100,21 +117,33 @@ class _MealPlanFormState extends State<_MealPlanForm> {
   }
 
   Future<void> _submit() async {
-    if (_recipe == null) {
+    final existing = widget.existing;
+    if (existing == null && _recipe == null) {
       return showMessage(context, 'Hãy chọn một món ăn từ danh sách công thức', error: true);
     }
 
     final vm = context.read<CreateMealPlanModalViewModel>();
     try {
-      await vm.createMealPlan(
-        recipe: _recipe!,
-        date: _date,
-        period: _mealPeriod,
-      );
+      if (existing != null) {
+        await vm.updateMealPlan(
+          existing,
+          recipe: _recipe,
+          date: _date,
+          period: _mealPeriod,
+        );
+      } else {
+        await vm.createMealPlan(
+          recipe: _recipe!,
+          date: _date,
+          period: _mealPeriod,
+        );
+      }
       if (!mounted) return;
       showMessage(
         context,
-        'Đã thêm vào kế hoạch. Có thể kiểm tra nguyên liệu từ lịch bữa ăn.',
+        existing != null
+            ? 'Đã cập nhật kế hoạch bữa ăn'
+            : 'Đã thêm vào kế hoạch. Có thể kiểm tra nguyên liệu từ lịch bữa ăn.',
       );
       Navigator.pop(context, true);
     } on ApiException catch (e) {
@@ -143,10 +172,20 @@ class _MealPlanFormState extends State<_MealPlanForm> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             ModalHeader(
-              title: 'Lên lịch bữa ăn',
+              title: widget.existing == null
+                  ? 'Lên lịch bữa ăn'
+                  : 'Sửa kế hoạch bữa ăn',
               icon: LucideIcons.calendar,
-              subtitle: DateTimeUtils.formatWeekdayWithDate(widget.date),
+              subtitle: DateTimeUtils.formatWeekdayWithDate(_date),
             ),
+            if (widget.existing != null) ...[
+              DateField(
+                label: 'Ngày',
+                value: _date,
+                onChanged: (d) => setState(() => _date = d),
+              ),
+              const SizedBox(height: 16),
+            ],
             _buildMealPeriodSelector(),
             const SizedBox(height: 16),
             Expanded(child: _buildRecipeSection(vm)),
@@ -154,7 +193,9 @@ class _MealPlanFormState extends State<_MealPlanForm> {
             PrimaryButton(
               saving: vm.saving,
               onPressed: _submit,
-              label: 'Tạo kế hoạch bữa ăn',
+              label: widget.existing == null
+                  ? 'Tạo kế hoạch bữa ăn'
+                  : 'Lưu thay đổi',
             ),
             const SizedBox(height: 8),
             const Text(
@@ -244,7 +285,7 @@ class _MealPlanFormState extends State<_MealPlanForm> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          _recipe == null ? 'Chọn món ăn' : 'Đã chọn: ${_recipe!.name}',
+          _selectedName == null ? 'Chọn món ăn' : 'Đã chọn: $_selectedName',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(
@@ -315,7 +356,7 @@ class _MealPlanFormState extends State<_MealPlanForm> {
   }
 
   Widget _buildRecipeCard(Recipe recipe) {
-    final isSelected = _recipe?.id == recipe.id;
+    final isSelected = _selectedId == recipe.id;
     return GestureDetector(
       onTap: () {
         setState(() {

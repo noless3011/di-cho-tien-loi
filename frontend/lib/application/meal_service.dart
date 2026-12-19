@@ -14,6 +14,15 @@ class MealService {
   Future<MealPlan> createMealPlan({required Recipe recipe, required DateTime date, required MealPeriod period}) =>
       _repo.createMealPlan(recipeId: recipe.id, date: isoDate(date), period: period.code);
 
+  /// Chỉ gửi phần thay đổi; không đổi gì thì trả lại kế hoạch cũ. [recipe] null = giữ món hiện tại.
+  Future<MealPlan> updateMealPlan(MealPlan plan, {Recipe? recipe, required DateTime date, required MealPeriod period}) async {
+    final newRecipeId = recipe == null || recipe.id == plan.recipeId ? null : recipe.id;
+    final newDate = isoDate(date) == isoDate(plan.date) ? null : isoDate(date);
+    final newPeriod = period == plan.mealPeriod ? null : period.code;
+    if (newRecipeId == null && newDate == null && newPeriod == null) return plan;
+    return _repo.updateMealPlan(plan.id, recipeId: newRecipeId, date: newDate, period: newPeriod);
+  }
+
   Future<void> deleteMealPlan(MealPlan plan) => _repo.deleteMealPlan(plan.id);
 
   Future<List<IngredientStatus>> ingredientsFor(MealPlan plan) => _repo.ingredients(planId: plan.id);
