@@ -26,6 +26,22 @@ function jwtSecret(dataDir) {
 
 const dataDir = path.resolve(ROOT, env.DATA_DIR || 'data');
 
+/** Làm sạch DATABASE_URL dán từ bảng điều khiển: bỏ nháy, khoảng trắng, "DATABASE_URL=", "psql '...'". Sai định dạng -> báo rõ (không in mật khẩu). */
+function cleanDatabaseUrl(raw) {
+  if (!raw) return '';
+  let v = String(raw).trim();
+  v = v.replace(/^(export\s+)?DATABASE_URL\s*=\s*/i, '').replace(/^psql\s+/i, '').trim();
+  v = v.replace(/^['"]+|['"]+$/g, '').trim();
+  if (!/^postgres(ql)?:\/\/[^\s/@]+@[^\s/]+/i.test(v)) {
+    throw new Error(
+      'DATABASE_URL không hợp lệ: cần dạng postgresql://<người dùng>:<mật khẩu>@<máy chủ>/<tên csdl>?sslmode=require ' +
+      `(giá trị hiện có ${String(raw).length} ký tự). ` +
+      'Dán lại chuỗi kết nối, không kèm dấu nháy hay chữ "psql".',
+    );
+  }
+  return v;
+}
+
 const aiApiKey = env.AI_API_KEY || env.ANTHROPIC_API_KEY || '';
 const openaiKey = env.AI_API_KEY || env.OPENAI_API_KEY || '';
 const openaiBase = (env.AI_BASE_URL || env.OPENAI_BASE_URL || '').replace(/\/+$/, '');
@@ -40,7 +56,7 @@ export const config = {
   dataDir,
   uploadDir: path.join(dataDir, 'uploads'),
   /** Có DATABASE_URL -> dùng PostgreSQL server; không có -> PostgreSQL nhúng (PGlite) lưu ở data/pgdata. */
-  databaseUrl: env.DATABASE_URL || '',
+  databaseUrl: cleanDatabaseUrl(env.DATABASE_URL),
   pgliteDir: path.join(dataDir, 'pgdata'),
   seed: bool(env.SEED_DEMO_DATA, true),
 
