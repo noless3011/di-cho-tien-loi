@@ -123,7 +123,7 @@ class PantrioApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Đi chợ tiện lợi',
+      title: 'Pantrio',
       debugShowCheckedModeBanner: false,
       navigatorKey: kShotMode ? shotNavigatorKey : null,
       theme: AppTheme.light(),
