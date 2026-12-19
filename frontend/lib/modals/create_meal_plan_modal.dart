@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:di_cho_tien_loi/widgets/filter_item.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -19,9 +21,42 @@ class CreateMealPlanModalViewModel extends BaseViewModel {
   final MealService _meals;
 
   List<Recipe> recipes = [];
+  String query = '';
+  int _page = 1;
+  bool hasMore = false;
+  bool _loadingMore = false;
 
-  Future<void> load() =>
-      runLoad(() async => recipes = (await _meals.recipes()).items);
+  Future<void> load() => runLoad(() async {
+    final q = query;
+    final r = await _meals.recipes(q: q);
+    if (q != query) return; // người dùng đã gõ từ khóa mới hơn
+    recipes = r.items;
+    _page = 1;
+    hasMore = r.hasMore;
+  });
+
+  Future<void> search(String q) {
+    query = q.trim();
+    return load();
+  }
+
+  Future<void> loadMore() async {
+    if (!hasMore || loading || _loadingMore) return;
+    _loadingMore = true;
+    final q = query;
+    try {
+      final r = await _meals.recipes(q: q, page: _page + 1);
+      if (q != query) return;
+      recipes = [...recipes, ...r.items];
+      _page++;
+      hasMore = r.hasMore;
+      notifyListeners();
+    } on ApiException {
+      // Giữ danh sách đang có; cuộn lại sẽ tải tiếp.
+    } finally {
+      _loadingMore = false;
+    }
+  }
 
   Future<MealPlan> createMealPlan({
     required Recipe recipe,
@@ -56,6 +91,13 @@ class _MealPlanFormState extends State<_MealPlanForm> {
   late final DateTime _date = widget.date;
   MealPeriod _mealPeriod = MealPeriod.breakfast;
   Recipe? _recipe;
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
 
   Future<void> _submit() async {
     if (_recipe == null) {
@@ -201,13 +243,30 @@ class _MealPlanFormState extends State<_MealPlanForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          'Chọn món ăn',
-          style: TextStyle(
+        Text(
+          _recipe == null ? 'Chọn món ăn' : 'Đã chọn: ${_recipe!.name}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
             color: AppColor.gray600,
             fontSize: 16,
             fontWeight: FontWeight.w400,
           ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          decoration: const InputDecoration(
+            isDense: true,
+            prefixIcon: Icon(Icons.search),
+            hintText: 'Tìm công thức',
+          ),
+          onChanged: (v) {
+            _debounce?.cancel();
+            _debounce = Timer(
+              const Duration(milliseconds: 400),
+              () => vm.search(v),
+            );
+          },
         ),
         const SizedBox(height: 8),
         if (vm.loading)
@@ -224,19 +283,31 @@ class _MealPlanFormState extends State<_MealPlanForm> {
             ],
           )
         else if (recipes.isEmpty)
-          const EmptyStateWidget(
-            message: 'Chưa có công thức nào. Hãy tạo công thức trước.',
+          EmptyStateWidget(
+            message: vm.query.isEmpty
+                ? 'Chưa có công thức nào. Hãy tạo công thức trước.'
+                : 'Không tìm thấy công thức phù hợp.',
           )
         else
           Expanded(
-            child: ListView.separated(
-              padding: EdgeInsets.zero,
-              separatorBuilder: (context, index) => const SizedBox(height: 8),
-              itemCount: recipes.length,
-              itemBuilder: (context, index) {
-                final recipe = recipes[index];
-                return _buildRecipeCard(recipe);
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                if (n.metrics.pixels > n.metrics.maxScrollExtent - 200) {
+                  vm.loadMore();
+                }
+                return false;
               },
+              child: ListView.separated(
+                padding: EdgeInsets.zero,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                separatorBuilder: (context, index) => const SizedBox(height: 8),
+                itemCount: recipes.length,
+                itemBuilder: (context, index) {
+                  final recipe = recipes[index];
+                  return _buildRecipeCard(recipe);
+                },
+              ),
             ),
           ),
       ],
