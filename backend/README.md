@@ -48,3 +48,12 @@ Hướng dẫn thêm module: **`src/core/README.md`**.
 Phản hồi luôn có dạng `{ "code": "00047", "message": "...", "data": { ... } }`. Đăng nhập trả về
 `data.accessToken` (15 phút), `data.refreshToken` (30 ngày, dùng một lần) và `data.user`.
 Hết hạn access token → mã `00011`, ứng dụng gọi `user/refresh-token/` để lấy cặp token mới.
+
+## Trợ lý AI
+
+Sao chép `.env.example` thành `.env` rồi chọn một trong hai (không cấu hình thì trợ lý chạy ngoại tuyến, dựa trên luật):
+
+- **Claude**: `AI_API_KEY=<khóa Anthropic>` (mô hình mặc định `claude-opus-5-5`).
+- **API theo định dạng OpenAI** (OpenAI, OpenRouter, Groq, Ollama, LM Studio, vLLM...): `AI_PROVIDER=openai`,
+  `AI_API_KEY=<khóa>`, `AI_MODEL=<mô hình có hỗ trợ tool calling>`, và `AI_BASE_URL=<địa chỉ gốc gồm /v1>` nếu không dùng
+  api.openai.com (ví dụ Ollama: `http://localhost:11434/v1`). Muốn gửi ảnh cho trợ lý thì mô hình phải đọc được ảnh.

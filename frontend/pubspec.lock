@@ -405,6 +405,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.3.0"
+  lucide_flutter:
+    dependency: "direct main"
+    description:
+      name: lucide_flutter
+      sha256: "507ed3f2dca64559977fcf3474f9e2b0f1dfef51e52c14339cc887b43156aa18"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.94.0"
   matcher:
     dependency: transitive
     description:
