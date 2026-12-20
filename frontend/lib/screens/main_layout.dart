@@ -31,7 +31,7 @@ class _MainScreenLayoutState extends State<MainScreenLayout> with WidgetsBinding
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _insight = context.read<InsightService>();
-    _insight.newArrivals.addListener(_onNewNotifications);
+    _insight.arrivals.addListener(_onNewNotifications);
     _insight.groupEvents.addListener(_onGroupEvent);
     _insight.startPolling();
     // Thông báo đẩy: đăng ký thiết bị với backend; nếu ứng dụng được mở từ một thông báo thì chuyển tới hộp thư.
@@ -43,7 +43,7 @@ class _MainScreenLayoutState extends State<MainScreenLayout> with WidgetsBinding
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _insight.newArrivals.removeListener(_onNewNotifications);
+    _insight.arrivals.removeListener(_onNewNotifications);
     _insight.groupEvents.removeListener(_onGroupEvent);
     _insight.stopPolling();
     super.dispose();
@@ -63,14 +63,22 @@ class _MainScreenLayoutState extends State<MainScreenLayout> with WidgetsBinding
     }
   }
 
-  void _onNewNotifications() {
-    final n = _insight.newArrivals.value;
-    if (n <= 0 || !mounted || kShotMode) return;
+  /// Tin mới đến lúc đang mở ứng dụng: hiện thành thông báo hệ thống như bình thường; chỉ khi không hiện được
+  /// (web, đã tắt quyền thông báo) mới dùng thanh nhắc nhỏ trong ứng dụng.
+  Future<void> _onNewNotifications() async {
+    final items = _insight.arrivals.value;
+    if (items.isEmpty || !mounted || kShotMode) return;
+    _insight.arrivals.value = const [];
+    final push = context.read<PushService>();
+    var shown = true;
+    for (final n in items.take(5)) {
+      shown = await push.showLocal(id: n.id, title: n.title, body: n.body) && shown;
+    }
+    if (shown || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('Bạn có $n thông báo mới'),
+      content: Text('Bạn có ${items.length} thông báo mới'),
       action: SnackBarAction(label: 'Xem', onPressed: () => pushPage(context, const NotificationsPage())),
     ));
-    _insight.newArrivals.value = 0;
   }
 
   void onItemTapped(int index) {

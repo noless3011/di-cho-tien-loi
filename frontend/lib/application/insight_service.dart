@@ -22,6 +22,9 @@ class InsightService extends ChangeNotifier {
   /// Số thông báo mới phát hiện ở lần kiểm tra gần nhất (để hiện banner).
   final ValueNotifier<int> newArrivals = ValueNotifier(0);
 
+  /// Các thông báo mới (chưa từng thấy trong phiên này) phát hiện ở lần kiểm tra gần nhất: giao diện hiện thành thông báo hệ thống.
+  final ValueNotifier<List<AppNotification>> arrivals = ValueNotifier(const []);
+
   /// Tăng mỗi khi có thông báo liên quan tới nhóm (lời mời, được/bị thêm-xóa khỏi nhóm...): ứng dụng cần tải lại hồ sơ.
   final ValueNotifier<int> groupEvents = ValueNotifier(0);
   int _lastId = 0;
@@ -47,6 +50,7 @@ class InsightService extends ChangeNotifier {
       if (r.unread > _unread) newArrivals.value = r.unread - _unread;
       final fresh = r.items.where((n) => n.id > _lastId).toList();
       if (_baselined && fresh.any((n) => n.type.startsWith('group'))) groupEvents.value++;
+      if (_baselined && fresh.isNotEmpty) arrivals.value = fresh.where((n) => !n.read).toList();
       for (final n in fresh) {
         if (n.id > _lastId) _lastId = n.id;
       }
