@@ -68,7 +68,10 @@ export const config = {
   otpTtlMin: 10,
   otpMaxAttempts: 5,
   /** In mã OTP ra console (luôn bật khi chưa cấu hình SMTP). */
-  logOtp: bool(env.LOG_OTP, !env.SMTP_HOST),
+  logOtp: bool(env.LOG_OTP, !env.SMTP_HOST && !env.BREVO_API_KEY),
+  /** Gửi email qua API HTTP của Brevo (cổng 443). Dùng khi host chặn cổng SMTP (ví dụ Render gói miễn phí). Ưu tiên hơn SMTP. */
+  brevoApiKey: env.BREVO_API_KEY || '',
+  mailFrom: env.MAIL_FROM || env.SMTP_FROM || env.SMTP_USER || '',
   smtp: env.SMTP_HOST
     ? { host: env.SMTP_HOST, port: Number(env.SMTP_PORT) || 587, secure: bool(env.SMTP_SECURE, false), user: env.SMTP_USER, pass: env.SMTP_PASS, from: env.SMTP_FROM || env.SMTP_USER }
     : null,
