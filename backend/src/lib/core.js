@@ -1,6 +1,7 @@
 // Tiện ích dùng chung cho tầng Service: lỗi nghiệp vụ, phản hồi, ngữ cảnh thực thi, phạm vi dữ liệu, nhật ký.
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { query, one, insert } from '../db/index.js';
+import { query, one, insert, afterCommit } from '../db/index.js';
+import { sendPush } from './push.js';
 
 /** Lỗi nghiệp vụ mang mã phản hồi của hệ thống (Bảng 29). */
 export class ApiError extends Error {
@@ -108,10 +109,12 @@ export const pageResult = (key, rows, total, { page, limit }) => ({
   total,
 });
 
+/** Ghi thông báo vào hộp thư; nếu là thông báo mới (không trùng dedupe_key) thì đẩy tới thiết bị sau khi giao dịch COMMIT. */
 export async function notify(userId, type, title, body, data = {}, dedupeKey = null) {
-  await query(
+  const [row] = await query(
     `INSERT INTO notifications (user_id, type, title, body, data, dedupe_key)
-     VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`,
+     VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING id`,
     [userId, type, title, body, JSON.stringify(data), dedupeKey],
   );
+  if (row) afterCommit(() => sendPush(userId, { title, body, data: { ...data, type, notificationId: row.id } }));
 }

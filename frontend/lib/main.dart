@@ -78,6 +78,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
 import 'package:provider/single_child_widget.dart';
 
+import 'application/push_service.dart';
 import 'application/session_service.dart';
 import 'bootstrap/app_dependencies.dart';
 import 'dev/screenshot_harness.dart';
@@ -125,7 +126,7 @@ class PantrioApp extends StatelessWidget {
     return MaterialApp(
       title: 'Pantrio',
       debugShowCheckedModeBanner: false,
-      navigatorKey: kShotMode ? shotNavigatorKey : null,
+      navigatorKey: kShotMode ? shotNavigatorKey : appNavigatorKey,
       theme: AppTheme.light(),
       locale: const Locale('vi'),
       supportedLocales: const [Locale('vi'), Locale('en')],

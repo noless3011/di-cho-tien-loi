@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../application/insight_service.dart';
+import '../application/push_service.dart';
 import '../dev/screenshot_harness.dart';
 import 'fridge/fridge_page.dart';
 import 'meal/meal_plan_page.dart';
@@ -31,6 +32,10 @@ class _MainScreenLayoutState extends State<MainScreenLayout> with WidgetsBinding
     _insight = context.read<InsightService>();
     _insight.newArrivals.addListener(_onNewNotifications);
     _insight.startPolling();
+    // Thông báo đẩy: đăng ký thiết bị với backend; nếu ứng dụng được mở từ một thông báo thì chuyển tới hộp thư.
+    final push = context.read<PushService>();
+    push.registerDevice();
+    WidgetsBinding.instance.addPostFrameCallback((_) => push.consumePendingOpen());
   }
 
   @override

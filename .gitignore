@@ -15,3 +15,8 @@ frontend/android/.gradle/
 frontend/android/local.properties
 *.iml
 .idea/
+
+# Khóa Firebase service account (tuyệt đối không commit)
+*firebase-adminsdk*.json
+serviceAccount*.json
+frontend/android/app/google-services.json

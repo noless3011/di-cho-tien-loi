@@ -82,7 +82,13 @@ class SessionService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Việc cần làm trước khi đăng xuất, lúc còn đăng nhập (ví dụ hủy đăng ký thông báo đẩy). Lỗi bị bỏ qua.
+  Future<void> Function()? beforeLogout;
+
   Future<void> logout() async {
+    try {
+      await beforeLogout?.call();
+    } catch (_) {}
     await _auth.logout();
     _setLoggedOut();
   }

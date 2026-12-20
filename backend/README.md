@@ -49,6 +49,18 @@ Phản hồi luôn có dạng `{ "code": "00047", "message": "...", "data": { ..
 `data.accessToken` (15 phút), `data.refreshToken` (30 ngày, dùng một lần) và `data.user`.
 Hết hạn access token → mã `00011`, ứng dụng gọi `user/refresh-token/` để lấy cặp token mới.
 
+## Thông báo đẩy (FCM)
+
+`notify()` ghi thông báo vào hộp thư rồi, **sau khi giao dịch COMMIT** và chỉ với thông báo mới (không trùng `dedupe_key`), đẩy tới mọi thiết bị của người nhận qua Firebase Cloud Messaging (`src/lib/push.js`).
+Không cấu hình thì không đẩy, ứng dụng vẫn nhận thông báo qua hộp thư + polling.
+
+- Local: `FIREBASE_SERVICE_ACCOUNT_FILE=<đường dẫn khóa service account, đặt ngoài repo>` trong `.env`.
+- Render: dán nội dung JSON (hoặc base64) của khóa vào biến `FIREBASE_SERVICE_ACCOUNT`.
+- `PUSH_PROVIDER=log` chỉ in ra console (dùng khi kiểm thử, xem `test/push.test.js`).
+- API: `POST notification/device` `{ token, platform }` đăng ký thiết bị; `DELETE notification/device` `{ token }` hủy khi đăng xuất. Mã: 00439, 00440, lỗi 00441.
+- Token FCM hết hiệu lực (người dùng gỡ app) bị xóa tự động khi FCM báo lỗi.
+- Nhắc hạn chỉ được tạo (và đẩy) trong khung 07:00-21:59 giờ địa phương của người nhận.
+
 ## Trợ lý AI
 
 Sao chép `.env.example` thành `.env` rồi chọn một trong hai (không cấu hình thì trợ lý chạy ngoại tuyến, dựa trên luật):

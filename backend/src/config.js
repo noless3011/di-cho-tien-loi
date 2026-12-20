@@ -73,6 +73,18 @@ export const config = {
     ? { host: env.SMTP_HOST, port: Number(env.SMTP_PORT) || 587, secure: bool(env.SMTP_SECURE, false), user: env.SMTP_USER, pass: env.SMTP_PASS, from: env.SMTP_FROM || env.SMTP_USER }
     : null,
 
+  /**
+   * Push notification (FCM). Khóa service account lấy từ tệp (FIREBASE_SERVICE_ACCOUNT_FILE, dùng khi chạy local)
+   * hoặc nội dung JSON / base64 của nó (FIREBASE_SERVICE_ACCOUNT, dùng trên Render).
+   * PUSH_PROVIDER: fcm | log (chỉ ghi log, dùng khi kiểm thử) | off. Mặc định: fcm nếu có khóa, ngược lại off.
+   */
+  push: {
+    provider: (env.PUSH_PROVIDER || (env.FIREBASE_SERVICE_ACCOUNT_FILE || env.FIREBASE_SERVICE_ACCOUNT ? 'fcm' : 'off')).toLowerCase(),
+    serviceAccountFile: env.FIREBASE_SERVICE_ACCOUNT_FILE || '',
+    serviceAccount: env.FIREBASE_SERVICE_ACCOUNT || '',
+    androidChannelId: 'pantrio_default',
+  },
+
   ai: {
     provider: aiProvider, // anthropic | openai | offline
     model: env.AI_MODEL || (aiProvider === 'openai' ? 'gpt-4.1' : 'claude-opus-5-5'),

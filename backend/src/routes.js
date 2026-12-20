@@ -159,6 +159,8 @@ export function buildRouter() {
   // ======================= Thông báo & thống kê =======================
   r.get('/notification', h((q) => insight.listNotifications(q.actor, q.query)));
   r.put('/notification/read', h((q) => insight.markRead(q.actor, body(q))));
+  r.post('/notification/device', h((q) => insight.registerDeviceToken(q.actor, body(q))));
+  r.delete('/notification/device', h((q) => insight.removeDeviceToken(q.actor, body(q))));
   r.get('/stats', h((q) => insight.stats(q.actor, q.query)));
   r.get('/stats/events', h((q) => insight.stockEvents(q.actor, q.query)));
 

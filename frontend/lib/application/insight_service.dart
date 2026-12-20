@@ -9,8 +9,8 @@ import '../data/repositories/misc_repository.dart';
 import 'validation/validators.dart';
 
 /// UC06 - nhận nhắc hạn sử dụng (hộp thư trong ứng dụng + đếm chưa đọc) và UC10 - thống kê.
-/// Không có Firebase trong bản này nên ứng dụng tự kiểm tra định kỳ khi đang mở; backend vẫn
-/// gửi push qua FCM khi được cấu hình.
+/// Thông báo đẩy (FCM) do PushService xử lý; lớp này giữ hộp thư + đếm chưa đọc và vẫn tự kiểm tra định kỳ
+/// khi đang mở như phương án dự phòng (thiết bị chưa cấp quyền, web, hoặc chưa cấu hình Firebase).
 class InsightService extends ChangeNotifier {
   InsightService(this._repo);
   final InsightRepository _repo;

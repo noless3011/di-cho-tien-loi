@@ -304,3 +304,14 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, key)
 );
+
+-- Token đẩy thông báo (FCM) của từng thiết bị; một người có thể đăng nhập nhiều thiết bị.
+CREATE TABLE IF NOT EXISTS device_tokens (
+  id        BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id   BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  token     TEXT NOT NULL UNIQUE,
+  platform  VARCHAR(10) NOT NULL DEFAULT 'android' CHECK (platform IN ('android', 'ios', 'web')),
+  last_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS device_tokens_user ON device_tokens (user_id);

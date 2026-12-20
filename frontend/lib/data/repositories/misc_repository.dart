@@ -17,6 +17,10 @@ class InsightRepository {
     return (items: p.items, unread: toInt(r.map['unreadCount']), hasMore: p.hasMore);
   }
 
+  /// Đăng ký / hủy token FCM của thiết bị để nhận thông báo đẩy.
+  Future<void> registerDeviceToken(String token, String platform) => _api.post('/notification/device', data: {'token': token, 'platform': platform});
+  Future<void> removeDeviceToken(String token) => _api.delete('/notification/device', data: {'token': token});
+
   Future<void> markRead({List<int>? ids}) => _api.put('/notification/read', data: ids == null ? {'all': true} : {'ids': ids});
 
   Future<StatsReport> stats(String from, String to) async => StatsReport.fromJson((await _api.get('/stats', query: {'from': from, 'to': to})).map);

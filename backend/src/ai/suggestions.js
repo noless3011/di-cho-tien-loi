@@ -170,6 +170,9 @@ async function expiryNotifications() {
     for (const u of users) {
       const left = daysLeft(it.use_within, u.timezone);
       if (left > 2) continue;
+      // Chỉ tạo (và đẩy) nhắc hạn trong khung 07:00-21:59 giờ địa phương để không làm phiền ban đêm; đến sáng job sẽ tạo.
+      const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: u.timezone, hour: '2-digit', hour12: false }).format(new Date()));
+      if (hour < 7 || hour >= 22) continue;
       const day = ymdInTz(new Date(), u.timezone);
       const expired = left < 0;
       await notify(

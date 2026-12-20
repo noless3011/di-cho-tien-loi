@@ -81,7 +81,19 @@ export const one = async (sql, params) => (await query(sql, params))[0] ?? null;
 /** Chạy fn trong một giao dịch; lồng nhau thì dùng lại giao dịch ngoài. */
 export function tx(fn) {
   if (als.getStore()) return fn();
-  return driver.transaction((conn) => als.run(conn, fn));
+  const hooks = [];
+  return driver.transaction((conn) => als.run(Object.assign(conn, { hooks }), fn)).then((out) => {
+    for (const h of hooks) h(); // chỉ chạy sau khi COMMIT thành công
+    return out;
+  });
+}
+
+/** Chạy fn sau khi giao dịch hiện tại COMMIT (bị bỏ nếu ROLLBACK); ngoài giao dịch thì chạy ngay. Lỗi trong fn không lan ra ngoài. */
+export function afterCommit(fn) {
+  const run = () => Promise.resolve().then(fn).catch((e) => console.error('[afterCommit]', e.message));
+  const s = als.getStore();
+  if (s?.hooks) s.hooks.push(run);
+  else run();
 }
 
 /** INSERT tiện lợi: insert('foods', {name, unit_id}) -> row đã chèn. */

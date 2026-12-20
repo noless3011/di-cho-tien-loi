@@ -29,6 +29,30 @@ export async function markRead(actor, body) {
   return ok('00098', 'Đã đánh dấu đã đọc');
 }
 
+// ======================= Token thiết bị (push) =======================
+const PLATFORMS = ['android', 'ios', 'web'];
+
+/** Đăng ký (hoặc chuyển sang tài khoản hiện tại) token FCM của thiết bị. */
+export async function registerDeviceToken(actor, body) {
+  const token = typeof body.token === 'string' ? body.token.trim() : '';
+  if (token.length < 20 || token.length > 4096) fail(400, '00441', 'Vui lòng cung cấp token thiết bị hợp lệ.');
+  const platform = PLATFORMS.includes(body.platform) ? body.platform : 'android';
+  await query(
+    `INSERT INTO device_tokens (user_id, token, platform) VALUES ($1, $2, $3)
+     ON CONFLICT (token) DO UPDATE SET user_id = $1, platform = $3, last_seen = now()`,
+    [actor.id, token, platform],
+  );
+  return ok('00439', 'Đã đăng ký thiết bị nhận thông báo.');
+}
+
+/** Hủy token khi đăng xuất để thiết bị không còn nhận thông báo của tài khoản này. */
+export async function removeDeviceToken(actor, body) {
+  const token = typeof body.token === 'string' ? body.token.trim() : '';
+  if (!token) fail(400, '00441', 'Vui lòng cung cấp token thiết bị hợp lệ.');
+  await query('DELETE FROM device_tokens WHERE user_id = $1 AND token = $2', [actor.id, token]);
+  return ok('00440', 'Đã hủy đăng ký thiết bị nhận thông báo.');
+}
+
 // ======================= Thống kê =======================
 function rangeSql(q, col, params) {
   const where = [];
