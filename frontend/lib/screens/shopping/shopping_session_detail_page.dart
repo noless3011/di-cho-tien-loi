@@ -78,6 +78,20 @@ class ShoppingSessionDetailViewModel extends BaseViewModel {
     ], newIdempotencyKey());
   });
 
+  /// Các món đã mua nhưng chưa cất vào tủ lạnh.
+  List<ShoppingItem> get boughtNotStored =>
+      sessionData?.shoppingItems.where((i) => i.status == ShoppingStatus.bought).toList() ?? const [];
+
+  /// Cất nhanh mọi món đã mua vào tủ lạnh với cùng vị trí và hạn dùng (sửa từng món sau trong tủ lạnh nếu cần).
+  Future<void> addAllToFridge({required StorageLocation location, required int days}) => runSave(() async {
+    final items = boughtNotStored;
+    if (items.isEmpty) return;
+    final useWithin = DateTime.now().add(Duration(days: days));
+    _session = await _shopping.addPurchasedToFridge(sessionData!, [
+      for (final i in items) {'itemId': i.id, 'useWithin': useWithin.toIso8601String(), 'location': location.code},
+    ], newIdempotencyKey());
+  });
+
   Future<void> deleteSession() =>
       runSave(() => _shopping.deleteSession(sessionData!));
 }
@@ -189,6 +203,7 @@ class _ShoppingDetailViewState extends State<_ShoppingDetailView> {
               ),
               const SizedBox(height: 16),
               _buildPurchasedShoppingItemsSection(
+                context,
                 sessionData.purchasedItems,
                 vm,
               ),
@@ -506,6 +521,7 @@ class _ShoppingDetailViewState extends State<_ShoppingDetailView> {
   }
 
   Widget _buildPurchasedShoppingItemsSection(
+    BuildContext context,
     List<ShoppingItem> purchasedItems,
     ShoppingSessionDetailViewModel vm,
   ) {
@@ -514,13 +530,25 @@ class _ShoppingDetailViewState extends State<_ShoppingDetailView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Đã mua (${purchasedItems.length})',
-            style: TextStyle(
-              color: AppColor.gray800,
-              fontSize: 20,
-              fontWeight: FontWeight.w600,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Đã mua (${purchasedItems.length})',
+                  style: TextStyle(
+                    color: AppColor.gray800,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (vm.boughtNotStored.isNotEmpty)
+                FilledButton.icon(
+                  onPressed: vm.saving ? null : () => _quickToFridge(context, vm),
+                  icon: const Icon(LucideIcons.refrigerator, size: 18),
+                  label: Text('Cất vào tủ lạnh (${vm.boughtNotStored.length})'),
+                ),
+            ],
           ),
           const SizedBox(height: 8),
           if (purchasedItems.isEmpty)
@@ -654,6 +682,8 @@ class _ShoppingDetailViewState extends State<_ShoppingDetailView> {
                           UpdatePendingItemModal(shoppingItem: item),
                     );
                   }
+                : item.status != ShoppingStatus.bought
+                ? null
                 : () async {
                     await showModalBottomSheet(
                       context: context,
@@ -680,14 +710,60 @@ class _ShoppingDetailViewState extends State<_ShoppingDetailView> {
               width: 32,
               height: 32,
               child: Icon(
-                LucideIcons.moreVertical,
-                color: AppColor.gray500,
+                item.status == ShoppingStatus.inFridge ? LucideIcons.squareCheckBig : LucideIcons.moreVertical,
+                color: item.status == ShoppingStatus.inFridge ? AppColor.primary : AppColor.gray500,
                 size: 24,
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+
+  /// Cất tất cả món đã mua vào tủ lạnh chỉ với một lần xác nhận (chọn chung vị trí và hạn dùng).
+  Future<void> _quickToFridge(BuildContext context, ShoppingSessionDetailViewModel vm) async {
+    final count = vm.boughtNotStored.length;
+    var location = StorageLocation.cool;
+    var days = 3;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text('Cất $count món vào tủ lạnh'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Vị trí', style: TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Wrap(spacing: 8, children: [
+                for (final l in StorageLocation.values)
+                  ChoiceChip(label: Text(l.label), selected: location == l, onSelected: (_) => setState(() => location = l)),
+              ]),
+              const SizedBox(height: 14),
+              const Text('Dùng trong', style: TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 6),
+              Wrap(spacing: 8, children: [
+                for (final d in const [1, 3, 7, 14, 30])
+                  ChoiceChip(label: Text('$d ngày'), selected: days == d, onSelected: (_) => setState(() => days = d)),
+              ]),
+              const SizedBox(height: 12),
+              const Text('Có thể sửa hạn dùng từng món sau trong tủ lạnh.', style: TextStyle(fontSize: 12)),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cất vào tủ lạnh')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    await runAction(
+      context,
+      () => vm.addAllToFridge(location: location, days: days),
+      success: 'Đã cất $count món vào tủ lạnh',
     );
   }
 
