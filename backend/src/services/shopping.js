@@ -15,14 +15,32 @@ async function listById(actor, id, codes = { missing: '00251', notFound: '00260'
 }
 
 /** Người được giao phải là chính mình hoặc thành viên cùng nhóm. '' = bỏ giao. */
+/** Tìm người được giao theo username; nếu không có thì thử khớp đúng tên hiển thị trong nhóm (duy nhất). */
 async function resolveAssignee(actor, username, codes) {
   if (username === undefined || username === null) return undefined;
-  if (String(username).trim() === '') return null;
-  const u = await one(
+  const raw = String(username).trim().replace(/^@/, '');
+  if (raw === '') return null;
+  let u = await one(
     `SELECT u.id, u.name, gm.group_id FROM users u LEFT JOIN group_members gm ON gm.user_id = u.id WHERE lower(u.username) = lower($1)`,
-    [String(username).trim()],
+    [raw],
   );
-  if (!u) fail(404, codes.notExist, 'Tên người dùng được gán không tồn tại.');
+  // Người gọi (nhất là trợ lý AI) hay đưa tên hiển thị thay vì username: khớp theo tên trong nhóm của mình.
+  if (!u && actor.group_id) {
+    const byName = await query(
+      `SELECT u.id, u.name, u.username, gm.group_id FROM group_members gm JOIN users u ON u.id = gm.user_id
+        WHERE gm.group_id = $1 AND lower(u.name) = lower($2)`,
+      [actor.group_id, raw],
+    );
+    if (byName.length === 1) u = byName[0];
+    else if (byName.length > 1)
+      fail(409, codes.notExist, `Có nhiều thành viên tên "${raw}", hãy dùng username: ${byName.map((m) => m.username).join(', ')}.`);
+  }
+  if (!u) {
+    const names = actor.group_id
+      ? (await query('SELECT u.username FROM group_members gm JOIN users u ON u.id = gm.user_id WHERE gm.group_id = $1 AND u.username IS NOT NULL ORDER BY u.username', [actor.group_id])).map((m) => m.username)
+      : [];
+    fail(404, codes.notExist, `Tên người dùng được gán không tồn tại.${names.length ? ` Username thành viên trong nhóm: ${names.join(', ')}.` : ''}`);
+  }
   if (u.id !== actor.id && (!actor.group_id || u.group_id !== actor.group_id))
     fail(403, codes.notMember, 'Truy cập không được ủy quyền. Bạn không có quyền gán danh sách mua sắm cho người dùng này.');
   return u;

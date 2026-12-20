@@ -102,7 +102,7 @@ export async function listActions(actor, q) {
   return ok('00426', 'Lấy danh sách hành động thành công', { actions: rows.map(actionRow) });
 }
 
-export const listTools = async (actor) => ok('00427', 'Lấy danh sách công cụ AI thành công', { tools: toolCatalog(actor) });
+export const listTools = async (actor) => ok('00427', 'Lấy danh sách công cụ AI thành công', { tools: await toolCatalog(actor) });
 
 export async function settingsGet(actor) {
   const s = await getSettings(actor.id);

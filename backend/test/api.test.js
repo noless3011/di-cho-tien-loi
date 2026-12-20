@@ -130,6 +130,26 @@ test('lời mời vào nhóm: phải chấp nhận mới vào; từ chối; thu 
   await api('POST', '/user/group/leave', { token: t1.accessToken });
 });
 
+test('giao việc đi chợ: nhận username, @username hoặc tên hiển thị; lỗi gợi ý username hợp lệ; đổi/bỏ giao', async () => {
+  const leader = await login('leader@gmail.com');
+  const member = await login('member@gmail.com');
+  const mk = (body) => api('POST', '/shopping', { token: leader.accessToken, body: { name: 'Giao việc', ...body } });
+  const byName = await mk({ assignToUsername: 'Nguyễn Thị Mẹ' }); // tên hiển thị
+  assert.equal(byName.status, 201);
+  assert.equal(byName.data.list.assignedTo.username, 'member');
+  assert.equal((await mk({ assignToUsername: '@MEMBER' })).data.list.assignedTo.username, 'member'); // @ và hoa/thường
+  const bad = await mk({ assignToUsername: 'khongco' });
+  assert.equal(bad.code, '00245');
+  assert.match(bad.message, /Username thành viên trong nhóm: .*member/);
+  // đổi người rồi bỏ giao (cùng đường chạy với công cụ AI update_shopping_list)
+  const id = byName.data.list.id;
+  const toCon = await api('PUT', '/shopping', { token: leader.accessToken, body: { listId: id, newAssignToUsername: 'con' } });
+  assert.equal(toCon.data.list.assignedTo.username, 'con');
+  const none = await api('PUT', '/shopping', { token: leader.accessToken, body: { listId: id, newAssignToUsername: '' } });
+  assert.equal(none.data.list.assignedTo, null);
+  assert.equal((await api('PUT', '/shopping', { token: member.accessToken, body: { listId: id, newAssignToUsername: 'con' } })).status, 403);
+});
+
 test('thực phẩm, danh mục, đơn vị (form urlencoded như đặc tả)', async () => {
   const { accessToken: t } = await login('leader@gmail.com');
   const form = new URLSearchParams({ name: 'Đậu phụ', foodCategoryName: 'Rau củ', unitName: 'cái' });
@@ -269,6 +289,13 @@ test('AI (ngoại tuyến): đọc tự chạy, ghi chờ xác nhận, xác nh�
   const member = await login('member@gmail.com');
   const tools = await api('GET', '/ai/tools', { token: member.accessToken });
   assert.ok(!tools.data.tools.some((x) => x.name === 'create_shopping_list'));
+  // Tham số người được giao là enum các thành viên thật của nhóm (AI chọn, không đoán)
+  const leaderTools = await api('GET', '/ai/tools', { token: t });
+  const createList = leaderTools.data.tools.find((x) => x.name === 'create_shopping_list');
+  assert.deepEqual([...createList.inputSchema.properties.assignToUsername.enum].sort(), ['con', 'leader', 'member']);
+  assert.match(createList.inputSchema.properties.assignToUsername.description, /member = Nguyễn Thị Mẹ/);
+  const updateList = leaderTools.data.tools.find((x) => x.name === 'update_shopping_list');
+  assert.ok(updateList.inputSchema.properties.newAssignToUsername.enum.includes(''));
   assert.equal((await api('GET', `/ai/conversation/${c1.data.conversationId}`, { token: member.accessToken })).code, '00403');
   assert.equal((await api('PUT', '/ai/settings', { token: t, body: { autoExecuteLevel: 'all' } })).code, '00429');
   const usage = await api('GET', '/ai/usage', { token: t });

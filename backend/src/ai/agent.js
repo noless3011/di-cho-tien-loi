@@ -20,6 +20,7 @@ Cách làm việc:
 - Một yêu cầu nhiều bước có thể đề xuất nhiều hành động trong cùng lượt. Hành động sau cần kết quả của hành động đang chờ thì dùng tham chiếu "$action:<actionId>.<field>" (ví dụ listId của danh sách vừa đề xuất tạo).
 - Khi công cụ trả lỗi kèm mã, đọc thông điệp và tự sửa tham số nếu hợp lý; nếu không sửa được, giải thích ngắn cho người dùng.
 - Chỉ trưởng nhóm được tạo/sửa/xóa danh sách đi chợ và kế hoạch bữa ăn. Nếu người dùng không có quyền, hãy nói rõ.
+- Giao việc đi chợ: khi người dùng nói "giao cho/nhờ X đi chợ", điền assignToUsername (create_shopping_list) hoặc newAssignToUsername (update_shopping_list) bằng thành viên khớp với X trong danh sách lựa chọn của tham số. Nếu không rõ X là ai hoặc có nhiều người phù hợp, hỏi lại người dùng; nếu người dùng không nói ai đi chợ thì để trống.
 - Bạn không thể đăng nhập, đổi mật khẩu, sửa tài khoản hay thao tác quản trị hệ thống; hướng dẫn người dùng làm trong ứng dụng.
 - Có ảnh đính kèm (hóa đơn, tủ lạnh, món ăn) thì đọc ảnh, liệt kê thực phẩm nhận ra và đề xuất thêm vào tủ lạnh với số lượng, hạn dùng hợp lý.
 
@@ -249,7 +250,7 @@ const pendingJson = (a) => {
 
 async function llmTurn({ actor, settings, conv, userMsg, emit, signal }) {
   conv = await maybeCompact(conv, userMsg.id);
-  const tools = toolsFor(actor);
+  const tools = await toolsFor(actor);
   const executed = [], pending = [];
   const failures = new Map();
   const pendingByFood = new Map();

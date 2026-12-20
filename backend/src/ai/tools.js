@@ -3,8 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../config.js';
-import { one } from '../db/index.js';
-import { isLeader, ymdInTz } from '../lib/core.js';
+import { one, query } from '../db/index.js';
+import { fail, intId, isLeader, ymdInTz } from '../lib/core.js';
 import * as account from '../services/account.js';
 import * as catalog from '../services/catalog.js';
 import * as pantry from '../services/pantry.js';
@@ -19,6 +19,7 @@ const nonEmpty = (description) => str(description, { minLength: 1 });
 const qty = { type: 'number', exclusiveMinimum: 0, description: 'Số lượng theo đơn vị của thực phẩm' };
 const date = str('Ngày dạng YYYY-MM-DD');
 const dateTime = str('Thời điểm ISO 8601 (vd 2026-10-25T18:00:00+07:00) hoặc ngày YYYY-MM-DD');
+const INGREDIENTS = { type: 'array', maxItems: 30, description: 'Nguyên liệu (thực phẩm đã khai báo, số lượng có thể bỏ trống)', items: S({ foodName: nonEmpty('Tên thực phẩm'), quantity: qty }, ['foodName']) };
 const PERIOD = { type: 'string', enum: ['sáng', 'trưa', 'tối'], description: 'Bữa ăn' };
 
 // ---- Rút gọn dữ liệu trả về cho LLM (không gửi trường thừa/nhạy cảm) ----
@@ -37,7 +38,34 @@ const recipeLite = (r) => ({
 });
 const mealLite = (m) => ({ planId: m.id, date: m.date, meal: m.mealPeriod, food: m.food?.name, recipe: m.recipe?.name });
 
-/** @type {Array<{name,description,riskLevel,requires?,inputSchema,run,summary,compact?}>} */
+
+/**
+ * Một số công cụ có tham số "chọn người trong gia đình": schema được dựng theo thành viên thật của nhóm
+ * (enum + mô tả), để LLM chỉ điền giá trị hợp lệ thay vì đoán. Việc kiểm tra thật vẫn nằm ở Service.
+ */
+async function groupMemberChoices(actor) {
+  if (!actor.group_id) return [];
+  const rows = await query(
+    `SELECT u.username, u.name, gm.role FROM group_members gm JOIN users u ON u.id = gm.user_id
+      WHERE gm.group_id = $1 ORDER BY gm.joined_at, u.id`,
+    [actor.group_id],
+  );
+  return rows.map((m) => ({ value: m.username || m.name, label: `${m.username || m.name} = ${m.name}${m.role === 'admin' ? ' (trưởng nhóm)' : ''}${m.username ? '' : ' (chưa đặt username)'}` }));
+}
+const withMemberEnum = (prop, { allowEmpty = false } = {}) => async (actor, schema) => {
+  const members = await groupMemberChoices(actor);
+  if (!members.length || !schema.properties[prop]) return schema;
+  const p = schema.properties[prop];
+  return {
+    ...schema,
+    properties: {
+      ...schema.properties,
+      [prop]: { type: 'string', enum: [...members.map((m) => m.value), ...(allowEmpty ? [''] : [])], description: `${p.description}. Chọn đúng một giá trị: ${members.map((m) => m.label).join('; ')}${allowEmpty ? '; "" = bỏ giao' : ''}` },
+    },
+  };
+};
+
+/** @type {Array<{name,description,riskLevel,requires?,inputSchema,dynamicSchema?,run,summary,compact?}>} */
 const TOOLS = [
   // ============================== read ==============================
   {
@@ -144,29 +172,83 @@ const TOOLS = [
     run: (a, x) => pantry.updateFridgeItem(a, x), summary: (x) => `Cập nhật mục tủ lạnh #${x.itemId}${x.newQuantity ? `: số lượng ${x.newQuantity}` : ''}`,
   },
   {
-    name: 'create_shopping_list', riskLevel: 'write', requires: ['group_leader'], description: 'Tạo danh sách đi chợ, có thể giao cho một thành viên trong nhóm (assignToUsername là username).',
-    inputSchema: S({ name: nonEmpty('Tên danh sách'), assignToUsername: str('Username người được giao'), date, note: str('Ghi chú', { maxLength: 500 }) }, ['name']),
+    name: 'create_shopping_list', riskLevel: 'write', requires: ['group_leader'], description: 'Tạo danh sách đi chợ và, nếu người dùng nói rõ ai đi chợ, giao luôn cho một thành viên bằng cách chọn assignToUsername trong danh sách thành viên của nhóm. Thành viên được giao sẽ nhận thông báo.',
+    inputSchema: S({ name: nonEmpty('Tên danh sách'), assignToUsername: str('Thành viên nhóm sẽ đi chợ'), date, note: str('Ghi chú', { maxLength: 500 }) }, ['name']),
+    dynamicSchema: withMemberEnum('assignToUsername'),
     run: (a, x) => shopping.createList(a, x),
     summary: (x) => `Tạo danh sách "${x.name}"${x.assignToUsername ? ` giao cho ${x.assignToUsername}` : ''}${x.date ? `, ngày ${x.date}` : ''}`,
   },
   {
-    name: 'update_shopping_list', riskLevel: 'write', requires: ['group_leader'], description: 'Sửa tên, người được giao, ngày hoặc ghi chú của danh sách đi chợ.',
-    inputSchema: S({ listId: REF, newName: str('Tên mới'), newAssignToUsername: str('Username người được giao mới ("" để bỏ giao)'), newDate: date, newNote: str('Ghi chú mới') }, ['listId']),
+    name: 'update_shopping_list', riskLevel: 'write', requires: ['group_leader'], description: 'Sửa tên, người được giao (chọn một thành viên trong nhóm, "" để bỏ giao), ngày hoặc ghi chú của danh sách đi chợ.',
+    inputSchema: S({ listId: REF, newName: str('Tên mới'), newAssignToUsername: str('Thành viên nhóm được giao mới ("" để bỏ giao)'), newDate: date, newNote: str('Ghi chú mới') }, ['listId']),
+    dynamicSchema: withMemberEnum('newAssignToUsername', { allowEmpty: true }),
     run: (a, x) => shopping.updateList(a, x), summary: (x) => `Cập nhật danh sách đi chợ #${x.listId}`,
   },
   {
     name: 'add_shopping_tasks', riskLevel: 'write', requires: ['group_leader'], description: 'Thêm thực phẩm cần mua vào một danh sách đi chợ.',
     inputSchema: S({
       listId: REF,
-      tasks: { type: 'array', minItems: 1, maxItems: 30, items: S({ foodName: nonEmpty('Tên thực phẩm đã khai báo'), quantity: qty }, ['foodName', 'quantity']) },
+      tasks: { type: 'array', minItems: 1, maxItems: 30, items: S({ foodName: nonEmpty('Tên thực phẩm đã khai báo'), quantity: qty, note: str('Ghi chú cho món này', { maxLength: 500 }) }, ['foodName', 'quantity']) },
     }, ['listId', 'tasks']),
     run: (a, x) => shopping.addTasks(a, x),
     summary: (x) => `Thêm ${x.tasks.length} nhiệm vụ: ${x.tasks.map((t) => `${t.foodName} ${t.quantity}`).join(', ')}`.slice(0, 300),
   },
   {
-    name: 'update_shopping_task', riskLevel: 'write', requires: ['group_leader'], description: 'Sửa thực phẩm hoặc số lượng của một nhiệm vụ mua.',
-    inputSchema: S({ taskId: REF, newFoodName: str('Tên thực phẩm mới'), newQuantity: qty }, ['taskId']),
+    name: 'update_shopping_task', riskLevel: 'write', requires: ['group_leader'], description: 'Sửa thực phẩm, số lượng hoặc ghi chú của một nhiệm vụ mua (chỉ khi chưa mua).',
+    inputSchema: S({ taskId: REF, newFoodName: str('Tên thực phẩm mới'), newQuantity: qty, newNote: str('Ghi chú mới ("" để xóa)', { maxLength: 500 }) }, ['taskId']),
     run: (a, x) => shopping.updateTask(a, x), summary: (x) => `Sửa nhiệm vụ mua #${x.taskId}`,
+  },
+  {
+    name: 'consume_fridge_item', riskLevel: 'write', description: 'Ghi nhận đã dùng (consume) hoặc bỏ đi (discard) một phần/toàn bộ số lượng của một mục tủ lạnh; hết thì mục tự bị xóa. Dùng khi người dùng nói "đã nấu/ăn/vứt bớt...". Khác update_fridge_item (chỉ sửa số liệu, không ghi lịch sử).',
+    inputSchema: S({
+      itemId: REF, quantity: qty, type: { type: 'string', enum: ['consume', 'discard'], description: 'consume = đã dùng (mặc định), discard = bỏ/hỏng' },
+      note: str('Ghi chú', { maxLength: 500 }),
+    }, ['itemId', 'quantity']),
+    run: (a, x) => pantry.consume(a, x), summary: (x) => `${x.type === 'discard' ? 'Bỏ' : 'Dùng'} ${x.quantity} của mục tủ lạnh #${x.itemId}`,
+  },
+  {
+    name: 'mark_shopping_purchased', riskLevel: 'write', description: 'Đánh dấu đã mua các món trong một danh sách đi chợ (trưởng nhóm hoặc người được giao). Truyền items [{taskId, purchasedQuantity?}] hoặc allPending=true để đánh dấu mọi món chưa mua; không nhập số lượng thì lấy đúng số lượng cần mua.',
+    inputSchema: S({
+      listId: REF, allPending: { type: 'boolean', description: 'Đánh dấu tất cả món chưa mua' },
+      items: { type: 'array', minItems: 1, maxItems: 50, items: S({ taskId: REF, purchasedQuantity: { ...qty, description: 'Số lượng thực mua (mặc định bằng số lượng cần mua)' } }, ['taskId']) },
+    }, ['listId']),
+    run: async (a, x) => {
+      let items = x.items;
+      if (!items?.length) {
+        if (!x.allPending) fail(400, '00296', 'Cần truyền items hoặc allPending=true');
+        items = (await query(`SELECT id FROM shopping_tasks WHERE list_id = $1 AND status = 'pending'`, [intId(x.listId)])).map((t) => ({ taskId: t.id }));
+        if (!items.length) fail(400, '00296', 'Danh sách không còn món nào chưa mua');
+      }
+      return shopping.purchase(a, { listId: x.listId, items });
+    },
+    summary: (x) => (x.items?.length ? `Đánh dấu đã mua ${x.items.length} món trong danh sách #${x.listId}` : `Đánh dấu đã mua mọi món chưa mua trong danh sách #${x.listId}`),
+  },
+  {
+    name: 'store_purchased_items', riskLevel: 'write', description: 'Cất các món ĐÃ MUA của một danh sách đi chợ vào tủ lạnh. Truyền items [{taskId, useWithin?, location?, note?}] hoặc allBought=true kèm useWithin/location chung để cất mọi món đã mua chưa cất. useWithin mặc định 3 ngày sau.',
+    inputSchema: S({
+      listId: REF, allBought: { type: 'boolean', description: 'Cất tất cả món đã mua nhưng chưa cất' },
+      useWithin: { ...dateTime, description: 'Hạn dùng chung (khi allBought) hoặc mặc định cho các món không ghi riêng' },
+      location: { type: 'string', enum: ['cool', 'freezer', 'other'], description: 'Vị trí chung (mặc định cool)' },
+      items: { type: 'array', minItems: 1, maxItems: 50, items: S({ taskId: REF, useWithin: dateTime, location: { type: 'string', enum: ['cool', 'freezer', 'other'] }, note: str('Ghi chú', { maxLength: 500 }) }, ['taskId']) },
+    }, ['listId']),
+    run: async (a, x) => {
+      let items = x.items;
+      if (!items?.length) {
+        if (!x.allBought) fail(400, '00296', 'Cần truyền items hoặc allBought=true');
+        items = (await query(`SELECT id FROM shopping_tasks WHERE list_id = $1 AND status = 'bought'`, [intId(x.listId)])).map((t) => ({ taskId: t.id }));
+        if (!items.length) fail(400, '00508', 'Không có món đã mua nào chờ cất vào tủ lạnh');
+      }
+      return pantry.addFromPurchase(a, {
+        listId: x.listId,
+        items: items.map((i) => ({ itemId: i.taskId, useWithin: i.useWithin ?? x.useWithin, location: i.location ?? x.location, note: i.note })),
+      });
+    },
+    summary: (x) => (x.items?.length ? `Cất ${x.items.length} món đã mua vào tủ lạnh` : `Cất mọi món đã mua của danh sách #${x.listId} vào tủ lạnh`),
+  },
+  {
+    name: 'add_missing_to_shopping', riskLevel: 'write', requires: ['group_leader'], description: 'Thêm các nguyên liệu CÒN THIẾU (so với tủ lạnh) của một kế hoạch bữa ăn (planId) hoặc của mọi bữa trong một ngày (date) vào danh sách đi chợ: listId có sẵn, hoặc tạo danh sách mới (newListName).',
+    inputSchema: S({ planId: REF, date, listId: REF, newListName: str('Tên danh sách mới (khi không có listId)', { maxLength: 150 }) }),
+    run: (a, x) => meal.missingToShopping(a, x), summary: (x) => `Thêm nguyên liệu còn thiếu ${x.planId ? `của kế hoạch #${x.planId}` : `ngày ${x.date}`} vào danh sách đi chợ`,
   },
   {
     name: 'create_meal_plan', riskLevel: 'write', requires: ['group_leader'], description: 'Thêm một món vào kế hoạch bữa ăn: theo công thức (recipeId) hoặc theo tên thực phẩm.',
@@ -174,21 +256,21 @@ const TOOLS = [
     run: (a, x) => meal.createMeal(a, x), summary: (x) => `Lên kế hoạch bữa ${x.name} ngày ${String(x.timestamp).slice(0, 10)}: ${x.foodName ?? `công thức #${x.recipeId}`}`,
   },
   {
-    name: 'update_meal_plan', riskLevel: 'write', requires: ['group_leader'], description: 'Sửa thực phẩm, thời điểm hoặc bữa của một kế hoạch.',
-    inputSchema: S({ planId: REF, newFoodName: str('Tên thực phẩm mới'), newTimestamp: dateTime, newName: PERIOD }, ['planId']),
+    name: 'update_meal_plan', riskLevel: 'write', requires: ['group_leader'], description: 'Sửa món (thực phẩm hoặc công thức), thời điểm hoặc bữa của một kế hoạch bữa ăn.',
+    inputSchema: S({ planId: REF, newFoodName: str('Tên thực phẩm mới (bỏ liên kết công thức)'), newRecipeId: REF, newTimestamp: dateTime, newName: PERIOD }, ['planId']),
     run: (a, x) => meal.updateMeal(a, x), summary: (x) => `Sửa kế hoạch bữa ăn #${x.planId}`,
   },
   {
     name: 'create_recipe', riskLevel: 'write', description: 'Viết công thức nấu ăn mới cho một thực phẩm chính, kèm nguyên liệu.',
     inputSchema: S({
       foodName: nonEmpty('Thực phẩm chính'), name: nonEmpty('Tên món'), description: str('Mô tả ngắn'), htmlContent: str('Các bước nấu dạng HTML đơn giản (<p>, <ol>, <li>)'),
-      ingredients: { type: 'array', maxItems: 30, items: S({ foodName: nonEmpty('Tên thực phẩm'), quantity: qty }, ['foodName']) },
+      ingredients: INGREDIENTS,
     }, ['foodName', 'name', 'description', 'htmlContent']),
     run: (a, x) => meal.createRecipe(a, x), summary: (x) => `Tạo công thức "${x.name}"`,
   },
   {
-    name: 'update_recipe', riskLevel: 'write', description: 'Sửa công thức nấu ăn.',
-    inputSchema: S({ recipeId: REF, newName: str('Tên mới'), newDescription: str('Mô tả mới'), newHtmlContent: str('Nội dung HTML mới'), newFoodName: str('Thực phẩm chính mới') }, ['recipeId']),
+    name: 'update_recipe', riskLevel: 'write', description: 'Sửa công thức nấu ăn: tên, mô tả, các bước, thực phẩm chính hoặc danh sách nguyên liệu (newIngredients thay THẾ toàn bộ danh sách cũ, nên gửi đủ cả những nguyên liệu giữ lại).',
+    inputSchema: S({ recipeId: REF, newName: str('Tên mới'), newDescription: str('Mô tả mới'), newHtmlContent: str('Nội dung HTML mới'), newFoodName: str('Thực phẩm chính mới'), newIngredients: INGREDIENTS }, ['recipeId']),
     run: (a, x) => meal.updateRecipe(a, x), summary: (x) => `Sửa công thức #${x.recipeId}`,
   },
   {
@@ -252,11 +334,15 @@ export function allowed(tool, actor) {
 }
 
 /** Danh sách công cụ gửi cho LLM, đã lọc theo vai trò, thứ tự cố định (giữ prompt cache). */
-export function toolsFor(actor) {
-  return TOOLS.filter((t) => allowed(t, actor)).map((t) => ({ name: t.name, description: `[${t.riskLevel}] ${t.description}`, input_schema: t.inputSchema }));
+export async function toolsFor(actor) {
+  const list = TOOLS.filter((t) => allowed(t, actor));
+  return Promise.all(list.map(async (t) => ({ name: t.name, description: `[${t.riskLevel}] ${t.description}`, input_schema: await schemaFor(t, actor) })));
 }
 
+/** Schema gửi cho LLM: động theo người gọi nếu công cụ khai báo dynamicSchema; kiểm tra tham số (Guard) vẫn dùng schema tĩnh. */
+const schemaFor = (tool, actor) => (tool.dynamicSchema ? tool.dynamicSchema(actor, tool.inputSchema) : tool.inputSchema);
+
 export const toolCatalog = (actor) =>
-  TOOLS.filter((t) => allowed(t, actor)).map((t) => ({ name: t.name, description: t.description, riskLevel: t.riskLevel, requires: t.requires ?? [], inputSchema: t.inputSchema }));
+  Promise.all(TOOLS.filter((t) => allowed(t, actor)).map(async (t) => ({ name: t.name, description: t.description, riskLevel: t.riskLevel, requires: t.requires ?? [], inputSchema: await schemaFor(t, actor) })));
 
 export const todayFor = (actor) => ymdInTz(new Date(), actor.timezone);
