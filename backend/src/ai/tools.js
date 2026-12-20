@@ -192,8 +192,8 @@ const TOOLS = [
     run: (a, x) => meal.updateRecipe(a, x), summary: (x) => `Sửa công thức #${x.recipeId}`,
   },
   {
-    name: 'add_group_member', riskLevel: 'write', requires: ['group_admin'], description: 'Thêm một người (theo username) vào nhóm gia đình.',
-    inputSchema: S({ username: nonEmpty('Username') }, ['username']), run: (a, x) => account.addMember(a, x), summary: (x) => `Thêm ${x.username} vào nhóm`,
+    name: 'add_group_member', riskLevel: 'write', requires: ['group_admin'], description: 'Mời một người (theo username) vào nhóm gia đình; người đó phải chấp nhận lời mời thì mới trở thành thành viên.',
+    inputSchema: S({ username: nonEmpty('Username') }, ['username']), run: (a, x) => account.addMember(a, x), summary: (x) => `Mời ${x.username} vào nhóm`,
   },
 
   // ============================== destructive ==============================

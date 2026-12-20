@@ -246,7 +246,19 @@
   "input": "username = \"lananh\"",
   "expect": "00102",
   "actual": "00102",
-  "message": "Người dùng thêm vào nhóm thành công",
+  "message": "Đã gửi lời mời. Người này cần chấp nhận để vào nhóm.",
+  "status": 200,
+  "pass": true,
+  "note": "Lời mời chờ chấp nhận, chưa là thành viên"
+ },
+ {
+  "id": "TC21a",
+  "group": "UC02 Quản lý nhóm gia đình",
+  "desc": "Người được mời chấp nhận lời mời",
+  "input": "lananh chấp nhận lời mời",
+  "expect": "00443",
+  "actual": "00443",
+  "message": "Bạn đã tham gia nhóm",
   "status": 200,
   "pass": true,
   "note": ""

@@ -86,6 +86,18 @@ class AccountService {
       _groups.addMember(username.trim());
   Future<Group> removeMember(String username) => _groups.removeMember(username);
 
+  // Lời mời vào nhóm: người được mời phải chấp nhận mới trở thành thành viên.
+  Future<List<GroupInvite>> myInvites() => _groups.myInvites();
+  Future<Group> cancelInvite(int inviteId) => _groups.cancelInvite(inviteId);
+
+  Future<Group> acceptInvite(int inviteId) async {
+    final g = await _groups.acceptInvite(inviteId);
+    await _session.refreshProfile(); // có nhóm rồi -> menu và các tab chuyển sang chế độ có nhóm
+    return g;
+  }
+
+  Future<void> declineInvite(int inviteId) => _groups.declineInvite(inviteId);
+
   Future<Group> transferLeader(String username) async {
     final g = await _groups.transferLeader(username);
     await _session.refreshProfile();

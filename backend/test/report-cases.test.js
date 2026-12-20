@@ -91,7 +91,11 @@ test('các ca kiểm thử chức năng', async () => {
   await tc('TC18', G2, 'Thành viên thêm người vào nhóm', 'member thêm username = "lananh"', '00017', () => call('POST', '/user/group/add', { token: member, body: { username: 'lananh' } }));
   await tc('TC19', G2, 'Thêm username không tồn tại', 'username = "khongco"', '00099x', () => call('POST', '/user/group/add', { token: leader, body: { username: 'khongco' } }));
   await tc('TC20', G2, 'Thêm người đã thuộc nhóm', 'username = "member"', '00099', () => call('POST', '/user/group/add', { token: leader, body: { username: 'member' } }));
+  const LANANH = await login('lananh', 'secret1');
   await tc('TC21', G2, 'Thêm thành viên hợp lệ', 'username = "lananh"', '00102', () => call('POST', '/user/group/add', { token: leader, body: { username: 'lananh' } }),
+    (r) => { assert.equal(r.data.group.members.length, 3); assert.equal(r.data.group.pendingInvites.length, 1); return 'Lời mời chờ chấp nhận, chưa là thành viên'; });
+  const inviteId = (await call('GET', '/user/group/invite', { token: LANANH })).data.invites[0].id;
+  await tc('TC21a', G2, 'Người được mời chấp nhận lời mời', 'lananh chấp nhận lời mời', '00443', () => call('POST', '/user/group/invite/accept', { token: LANANH, body: { inviteId } }),
     (r) => assert.equal(r.data.group.members.length, 4));
   await tc('TC22', G2, 'Trưởng nhóm tự xóa mình', 'username = "leader"', '00503', () => call('DELETE', '/user/group', { token: leader, body: { username: 'leader' } }));
   await tc('TC23', G2, 'Xóa thành viên hợp lệ', 'username = "lananh"', '00106', () => call('DELETE', '/user/group', { token: leader, body: { username: 'lananh' } }));

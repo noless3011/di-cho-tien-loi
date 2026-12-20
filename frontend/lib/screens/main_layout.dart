@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../application/insight_service.dart';
 import '../application/push_service.dart';
+import '../application/session_service.dart';
 import '../dev/screenshot_harness.dart';
 import 'fridge/fridge_page.dart';
 import 'meal/meal_plan_page.dart';
@@ -31,6 +32,7 @@ class _MainScreenLayoutState extends State<MainScreenLayout> with WidgetsBinding
     WidgetsBinding.instance.addObserver(this);
     _insight = context.read<InsightService>();
     _insight.newArrivals.addListener(_onNewNotifications);
+    _insight.groupEvents.addListener(_onGroupEvent);
     _insight.startPolling();
     // Thông báo đẩy: đăng ký thiết bị với backend; nếu ứng dụng được mở từ một thông báo thì chuyển tới hộp thư.
     final push = context.read<PushService>();
@@ -42,6 +44,7 @@ class _MainScreenLayoutState extends State<MainScreenLayout> with WidgetsBinding
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _insight.newArrivals.removeListener(_onNewNotifications);
+    _insight.groupEvents.removeListener(_onGroupEvent);
     _insight.stopPolling();
     super.dispose();
   }
@@ -51,11 +54,20 @@ class _MainScreenLayoutState extends State<MainScreenLayout> with WidgetsBinding
     if (state == AppLifecycleState.resumed) _insight.checkNow();
   }
 
+  /// Có thay đổi về nhóm (được mời, được/bị thêm-xóa khỏi nhóm): tải lại hồ sơ để menu và các tab phản ánh đúng.
+  Future<void> _onGroupEvent() async {
+    try {
+      await context.read<SessionService>().refreshProfile();
+    } catch (_) {
+      // Lỗi mạng tạm thời: lần kiểm tra sau sẽ thử lại
+    }
+  }
+
   void _onNewNotifications() {
     final n = _insight.newArrivals.value;
     if (n <= 0 || !mounted || kShotMode) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('Bạn có $n thông báo nhắc hạn sử dụng mới'),
+      content: Text('Bạn có $n thông báo mới'),
       action: SnackBarAction(label: 'Xem', onPressed: () => pushPage(context, const NotificationsPage())),
     ));
     _insight.newArrivals.value = 0;
@@ -69,12 +81,16 @@ class _MainScreenLayoutState extends State<MainScreenLayout> with WidgetsBinding
 
   @override
   Widget build(BuildContext context) {
+    // Đổi nhóm (vào/rời/bị xóa) thì dựng lại các tab để chúng tải dữ liệu của nhóm mới.
+    final groupId = context.select<SessionService, int?>((s) => s.user?.group?.id);
     return Scaffold(
       backgroundColor: AppColor.emerald50,
       body: Stack(
         children: [
           // Nội dung các trang con lấp đầy màn hình
-          IndexedStack(
+          KeyedSubtree(
+            key: ValueKey(groupId),
+            child: IndexedStack(
             index: _selectedIndex,
             children: [
               HomePage(onNavigate: onItemTapped),
@@ -83,6 +99,7 @@ class _MainScreenLayoutState extends State<MainScreenLayout> with WidgetsBinding
               const MealPlanPage(),
               const SettingPage(),
             ],
+            ),
           ),
           // NavBar đè lên phần dưới của nội dung (overlay)
           Positioned(

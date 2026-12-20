@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
 import { query, one, insert, update, tx } from '../db/index.js';
-import { fail, ok, audit, loadActor, isBlank, str, norm, notify } from '../lib/core.js';
+import { fail, ok, audit, loadActor, isBlank, str, norm, notify, intId } from '../lib/core.js';
 import { sendOtpMail } from '../lib/mailer.js';
 import { userJson, groupJson } from './views.js';
 
@@ -286,8 +286,7 @@ export async function createGroup(actor, body = {}) {
     const g = await insert('groups', { name: str(body.name) || `Gia đình ${actor.name}`.slice(0, 100) });
     await insert('group_members', { group_id: g.id, user_id: actor.id, role: 'admin' });
     // Dữ liệu kho cá nhân trước đó được chuyển sang nhóm.
-    for (const t of SCOPED_TABLES) await query(`UPDATE ${t} SET group_id = $1, owner_user_id = NULL WHERE owner_user_id = $2`, [g.id, actor.id]);
-    await query('UPDATE foods SET group_id = $1 WHERE group_id IS NULL AND created_by = $2', [g.id, actor.id]);
+    await mergePersonalData(actor.id, g.id);
     await audit(actor, 'group.create', 'group', g.id);
     return g;
   });
@@ -303,21 +302,99 @@ export async function renameGroup(actor, body) {
   return groupOk(actor, '00502', 'Đổi tên nhóm thành công');
 }
 
+/** Gộp dữ liệu kho cá nhân của người mới vào nhóm. */
+async function mergePersonalData(userId, groupId) {
+  for (const t of SCOPED_TABLES) await query(`UPDATE ${t} SET group_id = $1, owner_user_id = NULL WHERE owner_user_id = $2`, [groupId, userId]);
+  await query('UPDATE foods SET group_id = $1 WHERE group_id IS NULL AND created_by = $2', [groupId, userId]);
+}
+
+const INVITE_TTL_SQL = `i.created_at > now() - interval '7 days'`;
+
+/** Trưởng nhóm mời một người; người đó phải chấp nhận (acceptInvite) mới vào nhóm. */
 export async function addMember(actor, body) {
   if (isBlank(body.username)) fail(400, '00100', 'Thiếu username');
   requireGroupAdmin(actor, '00017', 'Truy cập bị từ chối. Chỉ trưởng nhóm được thêm thành viên.');
   const u = await findByUsername(body.username);
   if (!u) fail(404, '00099x', 'Không tồn tại user này');
   if (await one('SELECT 1 FROM group_members WHERE user_id = $1', [u.id])) fail(409, '00099', 'Người này đã thuộc về một nhóm');
+  if (await one(`SELECT 1 FROM group_invites i WHERE i.group_id = $1 AND i.invitee_user_id = $2 AND i.status = 'pending' AND ${INVITE_TTL_SQL}`, [actor.group_id, u.id]))
+    fail(409, '00442', 'Đã gửi lời mời cho người này, đang chờ họ chấp nhận.');
   await tx(async () => {
-    await insert('group_members', { group_id: actor.group_id, user_id: u.id, role: 'member' });
-    // Dữ liệu cá nhân của người được thêm cũng gộp vào nhóm.
-    for (const t of SCOPED_TABLES) await query(`UPDATE ${t} SET group_id = $1, owner_user_id = NULL WHERE owner_user_id = $2`, [actor.group_id, u.id]);
-    await query('UPDATE foods SET group_id = $1 WHERE group_id IS NULL AND created_by = $2', [actor.group_id, u.id]);
-    await notify(u.id, 'group', 'Bạn đã được thêm vào nhóm', `${actor.name} đã thêm bạn vào nhóm "${actor.group_name}".`, { groupId: actor.group_id });
-    await audit(actor, 'group.add_member', 'user', u.id, { username: u.username });
+    // Lời mời cũ đã hết hạn nhưng còn ở trạng thái pending thì đóng lại để tạo lời mời mới.
+    await query(`UPDATE group_invites SET status = 'cancelled', decided_at = now() WHERE group_id = $1 AND invitee_user_id = $2 AND status = 'pending'`, [actor.group_id, u.id]);
+    const inv = await insert('group_invites', { group_id: actor.group_id, invitee_user_id: u.id, inviter_user_id: actor.id });
+    await notify(u.id, 'group_invite', 'Lời mời vào nhóm', `${actor.name} mời bạn vào nhóm "${actor.group_name}".`,
+      { inviteId: inv.id, groupId: actor.group_id, groupName: actor.group_name, inviterName: actor.name });
+    await audit(actor, 'group.invite', 'user', u.id, { username: u.username });
   });
-  return groupOk(actor, '00102', 'Người dùng thêm vào nhóm thành công');
+  return groupOk(actor, '00102', 'Đã gửi lời mời. Người này cần chấp nhận để vào nhóm.');
+}
+
+const inviteJson = (i) => ({
+  id: i.id, groupId: i.group_id, groupName: i.group_name, inviterName: i.inviter_name,
+  createdAt: new Date(i.created_at).toISOString(),
+});
+
+/** Các lời mời đang chờ của chính người dùng. */
+export async function myInvites(actor) {
+  const rows = await query(
+    `SELECT i.*, g.name group_name, u.name inviter_name FROM group_invites i
+       JOIN groups g ON g.id = i.group_id LEFT JOIN users u ON u.id = i.inviter_user_id
+      WHERE i.invitee_user_id = $1 AND i.status = 'pending' AND ${INVITE_TTL_SQL} ORDER BY i.created_at DESC`,
+    [actor.id],
+  );
+  return ok('00098', 'Thành công', { invites: rows.map(inviteJson) });
+}
+
+async function pendingInviteFor(actor, inviteId) {
+  const id = intId(inviteId);
+  if (!id) fail(400, '00448', 'Vui lòng cung cấp inviteId hợp lệ.');
+  const inv = await one(
+    `SELECT i.*, g.name group_name FROM group_invites i JOIN groups g ON g.id = i.group_id
+      WHERE i.id = $1 AND i.invitee_user_id = $2 AND i.status = 'pending' AND ${INVITE_TTL_SQL}`,
+    [id, actor.id],
+  );
+  if (!inv) fail(404, '00445', 'Lời mời không tồn tại, đã hết hạn hoặc đã được xử lý.');
+  return inv;
+}
+
+export async function acceptInvite(actor, body) {
+  const inv = await pendingInviteFor(actor, body.inviteId);
+  if (actor.group_id) fail(409, '00093', 'Bạn đã thuộc về một nhóm, hãy rời nhóm hiện tại trước khi chấp nhận lời mời.');
+  await tx(async () => {
+    await insert('group_members', { group_id: inv.group_id, user_id: actor.id, role: 'member' });
+    await mergePersonalData(actor.id, inv.group_id);
+    await query(`UPDATE group_invites SET status = 'accepted', decided_at = now() WHERE id = $1`, [inv.id]);
+    // Lời mời còn lại của người này (từ nhóm khác) không còn ý nghĩa.
+    await query(`UPDATE group_invites SET status = 'cancelled', decided_at = now() WHERE invitee_user_id = $1 AND status = 'pending'`, [actor.id]);
+    if (inv.inviter_user_id) await notify(inv.inviter_user_id, 'group', 'Lời mời được chấp nhận', `${actor.name} đã tham gia nhóm "${inv.group_name}".`, { groupId: inv.group_id });
+    await audit(actor, 'group.accept_invite', 'group', inv.group_id);
+  });
+  return ok('00443', 'Bạn đã tham gia nhóm', { group: await groupJson(inv.group_id) });
+}
+
+export async function declineInvite(actor, body) {
+  const inv = await pendingInviteFor(actor, body.inviteId);
+  await tx(async () => {
+    await query(`UPDATE group_invites SET status = 'declined', decided_at = now() WHERE id = $1`, [inv.id]);
+    if (inv.inviter_user_id) await notify(inv.inviter_user_id, 'group', 'Lời mời bị từ chối', `${actor.name} đã từ chối lời mời vào nhóm "${inv.group_name}".`, { groupId: inv.group_id });
+    await audit(actor, 'group.decline_invite', 'group', inv.group_id);
+  });
+  return ok('00444', 'Đã từ chối lời mời');
+}
+
+/** Trưởng nhóm thu hồi lời mời chưa được chấp nhận. */
+export async function cancelInvite(actor, body) {
+  requireGroupAdmin(actor);
+  const id = intId(body.inviteId);
+  if (!id) fail(400, '00448', 'Vui lòng cung cấp inviteId hợp lệ.');
+  const r = await query(
+    `UPDATE group_invites SET status = 'cancelled', decided_at = now() WHERE id = $1 AND group_id = $2 AND status = 'pending' RETURNING id`,
+    [id, actor.group_id],
+  );
+  if (!r.length) fail(404, '00445', 'Lời mời không tồn tại, đã hết hạn hoặc đã được xử lý.');
+  await audit(actor, 'group.cancel_invite', 'group_invite', id);
+  return groupOk(actor, '00447', 'Đã thu hồi lời mời');
 }
 
 export async function removeMember(actor, body) {
@@ -332,6 +409,7 @@ export async function removeMember(actor, body) {
   await tx(async () => {
     await query('DELETE FROM group_members WHERE group_id = $1 AND user_id = $2', [actor.group_id, m.id]);
     await query('UPDATE shopping_lists SET assigned_user_id = NULL WHERE group_id = $1 AND assigned_user_id = $2', [actor.group_id, m.id]);
+    await notify(m.id, 'group', 'Bạn đã bị xóa khỏi nhóm', `${actor.name} đã xóa bạn khỏi nhóm "${actor.group_name}".`, { groupId: actor.group_id });
     await audit(actor, 'group.remove_member', 'user', m.id, { username: m.username });
   });
   return groupOk(actor, '00106', 'Xóa thành công');

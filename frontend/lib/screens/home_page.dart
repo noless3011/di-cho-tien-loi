@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:lucide_flutter/lucide_flutter.dart';
@@ -22,6 +23,7 @@ import '../widgets/buttons/icon_button_widget.dart';
 import '../widgets/buttons/outline_button.dart';
 import '../widgets/buttons/primary_button.dart';
 import '../widgets/empty_state_widget.dart';
+import '../widgets/group_invite_card.dart';
 import '../widgets/stat_card.dart';
 import 'ai/ai_chat_page.dart';
 import 'ai/ai_conversations_page.dart';
@@ -34,7 +36,27 @@ import 'shared/widgets.dart';
 import 'shopping/shopping_session_detail_page.dart';
 
 class HomeViewModel extends BaseViewModel {
-  HomeViewModel(this._pantry, this._meals, this._shopping, this._ai, this._account, this._session);
+  HomeViewModel(this._pantry, this._meals, this._shopping, this._ai, this._account, this._session, this._groupEvents) {
+    _groupEvents.addListener(_onGroupEvent);
+  }
+  final ValueListenable<int> _groupEvents;
+
+  /// Lời mời vào nhóm đang chờ (chỉ tải khi chưa có nhóm).
+  List<GroupInvite> invites = [];
+
+  void _onGroupEvent() => load();
+
+  @override
+  void dispose() {
+    _groupEvents.removeListener(_onGroupEvent);
+    super.dispose();
+  }
+
+  Future<void> acceptInvite(GroupInvite i) => runSave(() => _account.acceptInvite(i.id));
+  Future<void> declineInvite(GroupInvite i) => runSave(() async {
+        await _account.declineInvite(i.id);
+        invites = invites.where((x) => x.id != i.id).toList();
+      });
   final PantryService _pantry;
   final MealService _meals;
   final ShoppingService _shopping;
@@ -54,8 +76,10 @@ class HomeViewModel extends BaseViewModel {
   Future<void> load() => runLoad(() async {
     if (!_session.hasGroup) {
       group = null;
+      invites = await _account.myInvites().catchError((_) => <GroupInvite>[]);
       return;
     }
+    invites = [];
     final today = DateTimeUtils.dateOnly(DateTime.now());
     final results = await Future.wait<Object?>([
       _pantry.fridge(expiringDays: 3),
@@ -95,6 +119,7 @@ class HomePage extends StatelessWidget {
       c.read<AiService>(),
       c.read<AccountService>(),
       c.read<SessionService>(),
+      c.read<InsightService>().groupEvents,
     )..load(),
     child: _HomeView(onNavigate: onNavigate),
   );
@@ -126,9 +151,19 @@ class _HomeView extends StatelessWidget {
                 const SizedBox(height: 16),
                 _welcome(user),
                 const SizedBox(height: 16),
-                if (!session.hasGroup)
-                  _noGroupCard(context, vm)
-                else ...[
+                if (!session.hasGroup) ...[
+                  for (final i in vm.invites)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: GroupInviteCard(
+                        invite: i,
+                        busy: vm.saving,
+                        onAccept: () => runAction(context, () => vm.acceptInvite(i), success: 'Bạn đã tham gia nhóm'),
+                        onDecline: () => runAction(context, () => vm.declineInvite(i), success: 'Đã từ chối lời mời'),
+                      ),
+                    ),
+                  _noGroupCard(context, vm),
+                ] else ...[
                   if (vm.loadError != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -263,7 +298,7 @@ class _HomeView extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Tạo nhóm để chia sẻ tủ lạnh, danh sách mua sắm và bữa ăn với cả nhà, hoặc nhờ trưởng nhóm thêm bạn bằng tên người dùng.',
+            'Tạo nhóm để chia sẻ tủ lạnh, danh sách mua sắm và bữa ăn với cả nhà, hoặc nhờ trưởng nhóm mời bạn bằng tên người dùng (bạn cần chấp nhận lời mời).',
             textAlign: TextAlign.center,
             style: TextStyle(color: AppColor.gray600, fontSize: 14),
           ),

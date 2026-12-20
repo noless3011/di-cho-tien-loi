@@ -16,4 +16,9 @@ class GroupRepository {
   Future<Group> removeMember(String username) async => _group(await _api.delete('/user/group', data: {'username': username}));
   Future<Group> transferLeader(String username) async => _group(await _api.put('/user/group/leader', data: {'username': username}));
   Future<void> leave() => _api.post('/user/group/leave');
+
+  Future<List<GroupInvite>> myInvites() async => asList((await _api.get('/user/group/invite')).map['invites']).map(GroupInvite.fromJson).toList();
+  Future<Group> acceptInvite(int inviteId) async => _group(await _api.post('/user/group/invite/accept', data: {'inviteId': inviteId}));
+  Future<void> declineInvite(int inviteId) => _api.post('/user/group/invite/decline', data: {'inviteId': inviteId});
+  Future<Group> cancelInvite(int inviteId) async => _group(await _api.delete('/user/group/invite', data: {'inviteId': inviteId}));
 }

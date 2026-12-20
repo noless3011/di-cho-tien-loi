@@ -87,6 +87,49 @@ test('nhóm: xem, thêm/xóa thành viên, quyền trưởng nhóm', async () =>
   assert.equal((await api('POST', '/user/group', { token: leader.accessToken })).code, '00093');
 });
 
+test('lời mời vào nhóm: phải chấp nhận mới vào; từ chối; thu hồi; không mời trùng', async () => {
+  const leader = await login('leader@gmail.com');
+  const t1 = (await api('POST', '/user/login', { body: { email: 'newuser@example.com', password: 'secret1' } })).data; // đã đăng ký + xác minh ở test đầu
+  const t2 = await login('admin@gmail.com');
+  const before = (await api('GET', '/user/group', { token: leader.accessToken })).data.group.members.length;
+
+  // Mời test1: chưa phải thành viên, nhận thông báo kèm inviteId
+  const inv = await api('POST', '/user/group/add', { token: leader.accessToken, body: { username: 'newuser' } });
+  assert.equal(inv.code, '00102');
+  assert.equal(inv.data.group.members.length, before);
+  assert.equal(inv.data.group.pendingInvites.length, 1);
+  assert.equal((await api('GET', '/user', { token: t1.accessToken })).data.user.group, null);
+  assert.equal((await api('POST', '/user/group/add', { token: leader.accessToken, body: { username: 'newuser' } })).code, '00442'); // mời trùng
+  const notes = (await api('GET', '/notification', { token: t1.accessToken })).data.notifications;
+  const n = notes.find((x) => x.type === 'group_invite');
+  assert.ok(n?.data.inviteId, JSON.stringify(notes));
+  const mine = (await api('GET', '/user/group/invite', { token: t1.accessToken })).data.invites;
+  assert.equal(mine.length, 1);
+
+  // Người khác không chấp nhận hộ được
+  assert.equal((await api('POST', '/user/group/invite/accept', { token: t2.accessToken, body: { inviteId: n.data.inviteId } })).code, '00445');
+  // Chấp nhận: trở thành thành viên, hồ sơ có nhóm, trưởng nhóm nhận thông báo
+  assert.equal((await api('POST', '/user/group/invite/accept', { token: t1.accessToken, body: { inviteId: n.data.inviteId } })).code, '00443');
+  assert.equal((await api('GET', '/user', { token: t1.accessToken })).data.user.group.name.length > 0, true);
+  assert.equal((await api('GET', '/user/group', { token: leader.accessToken })).data.group.members.length, before + 1);
+  assert.equal((await api('POST', '/user/group/invite/accept', { token: t1.accessToken, body: { inviteId: n.data.inviteId } })).code, '00445'); // dùng lại
+
+  // Từ chối: không vào nhóm
+  await api('POST', '/user/group/add', { token: leader.accessToken, body: { username: 'admin' } });
+  const id2 = (await api('GET', '/user/group/invite', { token: t2.accessToken })).data.invites[0].id;
+  assert.equal((await api('POST', '/user/group/invite/decline', { token: t2.accessToken, body: { inviteId: id2 } })).code, '00444');
+  assert.equal((await api('GET', '/user', { token: t2.accessToken })).data.user.group, null);
+
+  // Thu hồi lời mời chưa chấp nhận
+  await api('POST', '/user/group/add', { token: leader.accessToken, body: { username: 'admin' } });
+  const id3 = (await api('GET', '/user/group/invite', { token: t2.accessToken })).data.invites[0].id;
+  assert.equal((await api('DELETE', '/user/group/invite', { token: leader.accessToken, body: { inviteId: id3 } })).code, '00447');
+  assert.equal((await api('POST', '/user/group/invite/accept', { token: t2.accessToken, body: { inviteId: id3 } })).code, '00445');
+
+  // Dọn: test1 rời nhóm để không ảnh hưởng các test khác
+  await api('POST', '/user/group/leave', { token: t1.accessToken });
+});
+
 test('thực phẩm, danh mục, đơn vị (form urlencoded như đặc tả)', async () => {
   const { accessToken: t } = await login('leader@gmail.com');
   const form = new URLSearchParams({ name: 'Đậu phụ', foodCategoryName: 'Rau củ', unitName: 'cái' });

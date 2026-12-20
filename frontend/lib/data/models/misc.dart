@@ -19,6 +19,9 @@ class AppNotification {
   final bool read;
   final DateTime createdAt;
 
+  /// Thông báo "lời mời vào nhóm" mang theo id lời mời.
+  int? get inviteId => type == 'group_invite' && data['inviteId'] != null ? toInt(data['inviteId']) : null;
+
   int? get fridgeItemId =>
       data['fridgeItemId'] == null ? null : toInt(data['fridgeItemId']);
 

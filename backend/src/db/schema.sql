@@ -315,3 +315,16 @@ CREATE TABLE IF NOT EXISTS device_tokens (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS device_tokens_user ON device_tokens (user_id);
+
+-- Lời mời vào nhóm: người được mời phải chấp nhận mới trở thành thành viên (hiệu lực 7 ngày).
+CREATE TABLE IF NOT EXISTS group_invites (
+  id              BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  group_id        BIGINT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  invitee_user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  inviter_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
+  status          VARCHAR(10) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'declined', 'cancelled')),
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  decided_at      TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS group_invites_pending ON group_invites (group_id, invitee_user_id) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS group_invites_invitee ON group_invites (invitee_user_id, status);

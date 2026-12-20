@@ -82,13 +82,47 @@ class Member {
 }
 
 class Group {
-  const Group({required this.id, required this.name, required this.members});
+  const Group({required this.id, required this.name, required this.members, this.pendingInvites = const []});
   final int id;
   final String name;
   final List<Member> members;
 
-  factory Group.fromJson(Json j) =>
-      Group(id: toInt(j['id']), name: j['name']?.toString() ?? '', members: asList(j['members']).map(Member.fromJson).toList());
+  /// Người đã được mời nhưng chưa chấp nhận (trưởng nhóm có thể thu hồi).
+  final List<PendingInvite> pendingInvites;
+
+  factory Group.fromJson(Json j) => Group(
+        id: toInt(j['id']),
+        name: j['name']?.toString() ?? '',
+        members: asList(j['members']).map(Member.fromJson).toList(),
+        pendingInvites: asList(j['pendingInvites']).map(PendingInvite.fromJson).toList(),
+      );
+}
+
+/// Lời mời do trưởng nhóm gửi, đang chờ người được mời chấp nhận.
+class PendingInvite {
+  const PendingInvite({required this.id, required this.name, this.username});
+  final int id;
+  final String name;
+  final String? username;
+
+  factory PendingInvite.fromJson(Json j) =>
+      PendingInvite(id: toInt(j['id']), name: j['name']?.toString() ?? '', username: j['username']?.toString());
+}
+
+/// Lời mời vào nhóm gửi tới người dùng hiện tại.
+class GroupInvite {
+  const GroupInvite({required this.id, required this.groupId, required this.groupName, required this.inviterName});
+  final int id;
+  final int groupId;
+  final String groupName;
+  final String inviterName;
+
+  factory GroupInvite.fromJson(Json j) => GroupInvite(
+        id: toInt(j['id']),
+        groupId: toInt(j['groupId']),
+        groupName: j['groupName']?.toString() ?? '',
+        inviterName: j['inviterName']?.toString() ?? '',
+      );
 }
 
 /// Kết quả đăng nhập.

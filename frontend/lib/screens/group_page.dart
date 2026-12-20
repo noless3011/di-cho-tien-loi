@@ -10,6 +10,7 @@ import '../utils/app_colors.dart';
 import 'shared/base_view_model.dart';
 import 'shared/widgets.dart';
 import '../widgets/badge_widget.dart';
+import '../widgets/group_invite_card.dart';
 import '../widgets/buttons/primary_button.dart';
 
 class GroupViewModel extends BaseViewModel {
@@ -18,6 +19,9 @@ class GroupViewModel extends BaseViewModel {
   final SessionService _session;
 
   Group? group;
+
+  /// Lời mời vào nhóm gửi tới mình (chỉ tải khi chưa có nhóm).
+  List<GroupInvite> invites = [];
   bool get hasGroup => _session.hasGroup;
   bool get isLeader => _session.isLeader;
   int? get myId => _session.user?.id;
@@ -25,6 +29,7 @@ class GroupViewModel extends BaseViewModel {
   Future<void> load() => runLoad(() async {
     if (!_session.hasGroup) {
       group = null;
+      invites = await _account.myInvites().catchError((_) => <GroupInvite>[]);
       return;
     }
     try {
@@ -46,6 +51,16 @@ class GroupViewModel extends BaseViewModel {
       runSave(() async => group = await _account.renameGroup(name));
   Future<void> add(String username) =>
       runSave(() async => group = await _account.addMember(username));
+  Future<void> cancelInvite(PendingInvite i) =>
+      runSave(() async => group = await _account.cancelInvite(i.id));
+  Future<void> acceptInvite(GroupInvite i) => runSave(() async {
+    group = await _account.acceptInvite(i.id);
+    invites = [];
+  });
+  Future<void> declineInvite(GroupInvite i) => runSave(() async {
+    await _account.declineInvite(i.id);
+    invites = invites.where((x) => x.id != i.id).toList();
+  });
   Future<void> remove(Member m) => runSave(
     () async => group = await _account.removeMember(m.username ?? ''),
   );
@@ -109,21 +124,21 @@ class _GroupView extends StatelessWidget {
               onPressed: () async {
                 final u = await promptText(
                   context,
-                  title: 'Thêm thành viên',
+                  title: 'Mời thành viên',
                   label: 'Tên người dùng (username)',
                   validator: Validators.username,
-                  confirmText: 'Thêm',
+                  confirmText: 'Mời',
                 );
                 if (u != null && context.mounted) {
                   await runAction(
                     context,
                     () => vm.add(u),
-                    success: 'Đã thêm $u vào nhóm',
+                    success: 'Đã gửi lời mời tới $u',
                   );
                 }
               },
               icon: const Icon(Icons.person_add),
-              label: const Text('Thêm thành viên'),
+              label: const Text('Mời thành viên'),
             )
           : null,
       body: vm.loading && g == null
@@ -146,6 +161,13 @@ class _GroupView extends StatelessWidget {
                   ),
                   for (final m in g?.members ?? const <Member>[])
                     _memberTile(context, vm, m),
+                  if (vm.isLeader && (g?.pendingInvites.isNotEmpty ?? false)) ...[
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+                      child: Text('Đang chờ chấp nhận', style: TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                    for (final i in g!.pendingInvites) _inviteTile(context, vm, i),
+                  ],
                   const SizedBox(height: 16),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -179,6 +201,21 @@ class _GroupView extends StatelessWidget {
                 ],
               ),
             ),
+    );
+  }
+
+  Widget _inviteTile(BuildContext context, GroupViewModel vm, PendingInvite i) {
+    return Card(
+      child: ListTile(
+        leading: const CircleAvatar(child: Icon(Icons.hourglass_top)),
+        title: Text(i.name),
+        subtitle: Text(i.username != null ? '@${i.username} · chờ chấp nhận' : 'Chờ chấp nhận'),
+        trailing: IconButton(
+          tooltip: 'Thu hồi lời mời',
+          icon: const Icon(Icons.close),
+          onPressed: () => runAction(context, () => vm.cancelInvite(i), success: 'Đã thu hồi lời mời'),
+        ),
+      ),
     );
   }
 
@@ -266,6 +303,13 @@ class _CreateGroupState extends State<_CreateGroup> {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
+        for (final i in widget.vm.invites)
+          GroupInviteCard(
+            invite: i,
+            busy: widget.vm.saving,
+            onAccept: () => runAction(context, () => widget.vm.acceptInvite(i), success: 'Bạn đã tham gia nhóm'),
+            onDecline: () => runAction(context, () => widget.vm.declineInvite(i), success: 'Đã từ chối lời mời'),
+          ),
         const Icon(Icons.family_restroom, size: 64, color: AppColor.primary),
         const SizedBox(height: 12),
         const Text(
@@ -275,7 +319,7 @@ class _CreateGroupState extends State<_CreateGroup> {
         ),
         const SizedBox(height: 8),
         const Text(
-          'Người tạo nhóm trở thành trưởng nhóm và có thể thêm thành viên bằng tên người dùng.',
+          'Người tạo nhóm trở thành trưởng nhóm và có thể mời thành viên bằng tên người dùng (họ cần chấp nhận lời mời).',
           textAlign: TextAlign.center,
         ),
         const SizedBox(height: 20),

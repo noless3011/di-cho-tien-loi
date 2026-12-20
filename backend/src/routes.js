@@ -92,6 +92,10 @@ export function buildRouter() {
   r.put('/user/group', h((q) => account.renameGroup(q.actor, body(q))));
   r.delete('/user/group', h((q) => account.removeMember(q.actor, body(q))));
   r.post('/user/group/add', h((q) => account.addMember(q.actor, body(q))));
+  r.get('/user/group/invite', h((q) => account.myInvites(q.actor)));
+  r.post('/user/group/invite/accept', h((q) => account.acceptInvite(q.actor, body(q))));
+  r.post('/user/group/invite/decline', h((q) => account.declineInvite(q.actor, body(q))));
+  r.delete('/user/group/invite', h((q) => account.cancelInvite(q.actor, body(q))));
   r.put('/user/group/leader', h((q) => account.transferLeader(q.actor, body(q))));
   r.post('/user/group/leave', h((q) => account.leaveGroup(q.actor)));
 

@@ -32,7 +32,15 @@ export async function groupJson(groupId) {
       WHERE gm.group_id = $1 ORDER BY gm.role, gm.joined_at`,
     [groupId],
   );
-  return { id: g.id, name: g.name, createdAt: iso(g.created_at), members: members.map(memberJson) };
+  const invites = await query(
+    `SELECT i.id, i.created_at, u.name, u.username FROM group_invites i JOIN users u ON u.id = i.invitee_user_id
+      WHERE i.group_id = $1 AND i.status = 'pending' AND i.created_at > now() - interval '7 days' ORDER BY i.created_at`,
+    [groupId],
+  );
+  return {
+    id: g.id, name: g.name, createdAt: iso(g.created_at), members: members.map(memberJson),
+    pendingInvites: invites.map((i) => ({ id: i.id, name: i.name, username: i.username, createdAt: iso(i.created_at) })),
+  };
 }
 
 // ---------------- Thực phẩm ----------------

@@ -22,6 +22,11 @@ class InsightService extends ChangeNotifier {
   /// Số thông báo mới phát hiện ở lần kiểm tra gần nhất (để hiện banner).
   final ValueNotifier<int> newArrivals = ValueNotifier(0);
 
+  /// Tăng mỗi khi có thông báo liên quan tới nhóm (lời mời, được/bị thêm-xóa khỏi nhóm...): ứng dụng cần tải lại hồ sơ.
+  final ValueNotifier<int> groupEvents = ValueNotifier(0);
+  int _lastId = 0;
+  bool _baselined = false;
+
   void startPolling() {
     _timer?.cancel();
     checkNow();
@@ -32,12 +37,20 @@ class InsightService extends ChangeNotifier {
     _timer?.cancel();
     _timer = null;
     _unread = 0;
+    _baselined = false;
+    _lastId = 0;
   }
 
   Future<void> checkNow() async {
     try {
       final r = await _repo.notifications(unreadOnly: true);
       if (r.unread > _unread) newArrivals.value = r.unread - _unread;
+      final fresh = r.items.where((n) => n.id > _lastId).toList();
+      if (_baselined && fresh.any((n) => n.type.startsWith('group'))) groupEvents.value++;
+      for (final n in fresh) {
+        if (n.id > _lastId) _lastId = n.id;
+      }
+      _baselined = true;
       _unread = r.unread;
       notifyListeners();
     } on ApiException {
