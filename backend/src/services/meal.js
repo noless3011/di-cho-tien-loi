@@ -8,18 +8,34 @@ import { findFood, findFoodById } from './catalog.js';
 export const PERIODS = ['sáng', 'trưa', 'tối'];
 const PERIOD_HOUR = { 'sáng': 7, 'trưa': 12, 'tối': 18 };
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_QUANTITY = 999_999_999; // giới hạn của cột NUMERIC(12,3)
+
+/** Phần ngày 'YYYY-MM-DD' của chuỗi nếu có thật trên lịch, ngược lại null ('abc', '2026-02-31'). */
+function calendarDate(v) {
+  const s = String(v).slice(0, 10);
+  if (!DATE_RE.test(s)) return null;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : null;
+}
+function requireDate(v) {
+  return calendarDate(v) ?? fail(400, '00315', 'Ngày không hợp lệ, cần dạng YYYY-MM-DD');
+}
+/** ID nguyên dương trong khoảng an toàn (số quá lớn làm tràn BIGINT của PostgreSQL). */
+const safeId = (v) => (Number.isSafeInteger(intId(v)) ? intId(v) : null);
 
 const cleanHtml = (html) =>
   sanitizeHtml(String(html ?? ''), {
     allowedTags: sanitizeHtml.defaults.allowedTags.concat(['img', 'h1', 'h2']),
     allowedAttributes: { a: ['href', 'title'], img: ['src', 'alt'] },
-    allowedSchemes: ['http', 'https', 'data'],
+    allowedSchemes: ['http', 'https'],
+    allowedSchemesByTag: { img: ['http', 'https', 'data'] }, // ảnh nhúng được phép, liên kết data: thì không
   });
 
 /** timestamp -> {plan_date, planned_at}. Chuỗi 'YYYY-MM-DD' được hiểu là ngày theo lịch của người dùng. */
 function planTime(actor, ts, period) {
   if (DATE_RE.test(String(ts))) {
-    const d = String(ts);
+    const d = calendarDate(ts);
+    if (!d) return null;
     return { plan_date: d, planned_at: new Date(`${d}T${String(PERIOD_HOUR[period] ?? 12).padStart(2, '0')}:00:00Z`) };
   }
   const t = parseDate(ts);
@@ -28,7 +44,7 @@ function planTime(actor, ts, period) {
 }
 
 async function recipeById(actor, id, codes = { missing: '00372', notFound: '00373' }) {
-  const rid = intId(id);
+  const rid = safeId(id);
   if (!rid) fail(400, codes.missing, 'Vui lòng cung cấp một ID công thức hợp lệ');
   const [cond, p] = scopeSql(actor, '', 2);
   const r = await one(`SELECT * FROM recipes WHERE id = $1 AND ${cond}`, [rid, ...p]);
@@ -37,7 +53,7 @@ async function recipeById(actor, id, codes = { missing: '00372', notFound: '0037
 }
 
 async function planById(actor, id, codes) {
-  const pid = intId(id);
+  const pid = safeId(id);
   if (!pid) fail(400, codes.missing, 'Vui lòng cung cấp một ID kế hoạch hợp lệ');
   const [cond, p] = scopeSql(actor, '', 2);
   const m = await one(`SELECT * FROM meal_plans WHERE id = $1 AND ${cond}`, [pid, ...p]);
@@ -51,8 +67,8 @@ export async function listMeals(actor, q = {}) {
   const where = [cond];
   const params = [...p];
   const from = q.date ?? q.from, to = q.date ?? q.to;
-  if (from) { params.push(String(from).slice(0, 10)); where.push(`plan_date >= $${params.length}`); }
-  if (to) { params.push(String(to).slice(0, 10)); where.push(`plan_date <= $${params.length}`); }
+  if (from) { params.push(requireDate(from)); where.push(`plan_date >= $${params.length}`); }
+  if (to) { params.push(requireDate(to)); where.push(`plan_date <= $${params.length}`); }
   const rows = await query(
     `SELECT * FROM meal_plans WHERE ${where.join(' AND ')}
       ORDER BY plan_date, CASE meal_name WHEN 'sáng' THEN 1 WHEN 'trưa' THEN 2 ELSE 3 END, id`,
@@ -88,8 +104,12 @@ export async function createMeal(actor, body) {
 
 export async function updateMeal(actor, body) {
   if (isBlank(body.planId)) fail(400, '00332', 'Vui lòng cung cấp một ID kế hoạch!');
-  if (['newFoodName', 'newTimestamp', 'newName', 'newRecipeId'].every((k) => body[k] === undefined))
+  if (['newFoodName', 'newTimestamp', 'newName', 'newRecipeId'].every((k) => body[k] == null))
     fail(400, '00333', 'Vui lòng cung cấp ít nhất một trong các trường sau, newFoodName, newTimestamp, newName');
+  const emptyField = (k) => body[k] != null && isBlank(body[k]); // có gửi nhưng để trống
+  if (emptyField('newFoodName')) fail(400, '00334', 'Vui lòng cung cấp một tên thực phẩm mới hợp lệ!');
+  if (emptyField('newTimestamp')) fail(400, '00335', 'Vui lòng cung cấp một dấu thời gian hợp lệ!');
+  if (emptyField('newName')) fail(400, '00336', 'Vui lòng cung cấp một tên hợp lệ: sáng, trưa, tối!');
   if (!isLeader(actor)) fail(403, '00339', 'Người dùng không phải là quản trị viên nhóm');
   const m = await planById(actor, body.planId, { missing: '00332', notFound: '00337' });
   const patch = {};
@@ -163,7 +183,7 @@ async function ingredientsFor(actor, q) {
   else {
     if (isBlank(q.date)) fail(400, '00315', 'Vui lòng cung cấp planId hoặc date');
     const [cond, p] = scopeSql(actor, '', 2);
-    plans = await query(`SELECT * FROM meal_plans WHERE plan_date = $1 AND ${cond}`, [String(q.date).slice(0, 10), ...p]);
+    plans = await query(`SELECT * FROM meal_plans WHERE plan_date = $1 AND ${cond}`, [requireDate(q.date), ...p]);
   }
   const need = new Map(); // food_id -> quantity | null (không rõ lượng)
   const add = (fid, qty) => {
@@ -173,8 +193,9 @@ async function ingredientsFor(actor, q) {
   };
   for (const p of plans) {
     const ings = p.recipe_id ? await query('SELECT food_id, quantity FROM recipe_ingredients WHERE recipe_id = $1', [p.recipe_id]) : [];
-    if (ings.length) ings.forEach((i) => add(i.food_id, i.quantity));
-    else add(p.food_id, null);
+    ings.forEach((i) => add(i.food_id, i.quantity));
+    // Công thức cũ có thể chưa lưu nguyên liệu chính trong recipe_ingredients.
+    if (!ings.some((i) => i.food_id === p.food_id)) add(p.food_id, null);
   }
   const foods = await foodsByIds([...need.keys()]);
   const stock = await stockMap(actor);
@@ -191,11 +212,11 @@ export async function missingToShopping(actor, body) {
     let list;
     if (!isBlank(body.listId)) {
       const [cond, p] = scopeSql(actor, '', 2);
-      list = await one(`SELECT * FROM shopping_lists WHERE id = $1 AND ${cond}`, [intId(body.listId), ...p]);
+      list = await one(`SELECT * FROM shopping_lists WHERE id = $1 AND ${cond}`, [safeId(body.listId), ...p]);
       if (!list) fail(404, '00260', 'Không tìm thấy danh sách mua sắm');
     } else {
       list = await insert('shopping_lists', {
-        ...scopeCols(actor), name: str(body.newListName) || `Nguyên liệu ${body.date || 'bữa ăn'}`, shopping_date: body.date ? String(body.date).slice(0, 10) : null, created_by: actor.id,
+        ...scopeCols(actor), name: str(body.newListName) || `Nguyên liệu ${body.date || 'bữa ăn'}`, shopping_date: body.date ? calendarDate(body.date) : null, created_by: actor.id,
       });
     }
     for (const m of missing) {
@@ -210,6 +231,7 @@ export async function missingToShopping(actor, body) {
 }
 
 // ======================= Công thức =======================
+/** Danh sách nguyên liệu gửi lên -> Map(food_id -> quantity|null). Nguyên liệu chính luôn có mặt, không ghi lượng thì là "cần có". */
 async function parseIngredients(actor, arr, mainFoodId) {
   if (arr == null) return null;
   if (!Array.isArray(arr)) fail(400, '00349', 'ingredients phải là một mảng');
@@ -218,10 +240,10 @@ async function parseIngredients(actor, arr, mainFoodId) {
     const f = await findFood(actor, i?.foodName);
     if (!f) fail(404, '00354', `Không tìm thấy thực phẩm "${i?.foodName}"`);
     const q = num(i.quantity);
-    if (Number.isNaN(q) || (q != null && q <= 0)) fail(400, '00349', `Số lượng của "${f.name}" không hợp lệ`);
+    if (Number.isNaN(q) || (q != null && (round3(q) <= 0 || q > MAX_QUANTITY))) fail(400, '00349', `Số lượng của "${f.name}" không hợp lệ`);
     out.set(f.id, q == null ? null : round3(q));
   }
-  if (mainFoodId && !out.has(mainFoodId) && out.size === 0) out.set(mainFoodId, null);
+  if (!out.has(mainFoodId)) out.set(mainFoodId, null);
   return out;
 }
 async function saveIngredients(recipeId, map) {
@@ -233,9 +255,14 @@ export async function listRecipes(actor, q = {}) {
   const [cond, p] = scopeSql(actor, 'r', 1);
   const where = [cond];
   const params = [...p];
-  if (!isBlank(q.q)) { params.push(`%${String(q.q).toLowerCase()}%`); where.push(`lower(r.name) LIKE $${params.length}`); }
+  if (!isBlank(q.q)) {
+    // Tìm theo tên món, mô tả hoặc tên nguyên liệu chính; ký tự %, _ người dùng gõ được hiểu là chữ thường.
+    params.push(`%${str(q.q).toLowerCase().replace(/[\\%_]/g, '\\$&')}%`);
+    const k = `$${params.length}`;
+    where.push(`(lower(r.name) LIKE ${k} OR lower(r.description) LIKE ${k} OR EXISTS (SELECT 1 FROM foods f WHERE f.id = r.food_id AND lower(f.name) LIKE ${k}))`);
+  }
   if (!isBlank(q.foodId)) {
-    params.push(Number(q.foodId));
+    params.push(safeId(q.foodId) ?? fail(400, '00350', 'Vui lòng cung cấp một ID thực phẩm hợp lệ'));
     where.push(`(r.food_id = $${params.length} OR EXISTS (SELECT 1 FROM recipe_ingredients i WHERE i.recipe_id = r.id AND i.food_id = $${params.length}))`);
   }
   const w = where.join(' AND ');
@@ -245,7 +272,12 @@ export async function listRecipes(actor, q = {}) {
   return ok('00378', 'Lấy các công thức thành công', pageResult('recipes', await recipeJsonMany(rows), total, pg));
 }
 
-export const getRecipe = async (actor, id) => ok('00378', 'Thành công', { recipe: await recipeJson(await recipeById(actor, id)) });
+/** Chi tiết công thức, kèm số bữa ăn đang dùng để ứng dụng cảnh báo trước khi xóa. */
+export async function getRecipe(actor, id) {
+  const r = await recipeById(actor, id);
+  const { n } = await one('SELECT count(*)::int n FROM meal_plans WHERE recipe_id = $1', [r.id]);
+  return ok('00378', 'Thành công', { recipe: { ...(await recipeJson(r)), mealPlanCount: n } });
+}
 
 export async function suggestRecipes(actor, q = {}) {
   const [cond, p] = scopeSql(actor, '', 1);
@@ -253,7 +285,8 @@ export async function suggestRecipes(actor, q = {}) {
   const stock = await stockMap(actor);
   const jsons = await recipeJsonMany(recipes);
   let out = jsons.map((r) => {
-    const ings = r.ingredients.map((i) => ingredientStatus(stock, { id: i.food.id, name: i.food.name, unit_name: i.food.unit, image_url: i.food.imageUrl }, i.quantity));
+    const needed = r.ingredients.some((i) => i.food.id === r.food.id) ? r.ingredients : [{ food: r.food, quantity: null }, ...r.ingredients];
+    const ings = needed.map((i) => ingredientStatus(stock, { id: i.food.id, name: i.food.name, unit_name: i.food.unit, image_url: i.food.imageUrl }, i.quantity));
     const available = ings.filter((i) => i.enough).length;
     return {
       recipe: r, totalIngredients: ings.length, availableIngredients: available, canCook: available === ings.length,
@@ -271,15 +304,16 @@ export async function createRecipe(actor, body) {
   if (isBlank(body.foodName)) fail(400, '00350', 'Vui lòng cung cấp một tên thực phẩm hợp lệ');
   const name = str(body.name);
   if (!name || name.length > 150) fail(400, '00351', 'Vui lòng cung cấp một tên công thức hợp lệ');
-  if (body.description != null && typeof body.description !== 'string') fail(400, '00352', 'Vui lòng cung cấp một mô tả công thức hợp lệ');
-  if (body.htmlContent != null && typeof body.htmlContent !== 'string') fail(400, '00353', 'Vui lòng cung cấp nội dung HTML công thức hợp lệ');
+  if (typeof body.description !== 'string' || isBlank(body.description)) fail(400, '00352', 'Vui lòng cung cấp một mô tả công thức hợp lệ');
+  const html = typeof body.htmlContent === 'string' ? cleanHtml(body.htmlContent) : '';
+  if (isBlank(html)) fail(400, '00353', 'Vui lòng cung cấp nội dung HTML công thức hợp lệ');
   const f = await findFood(actor, body.foodName);
   if (!f) fail(404, '00354', 'Không tìm thấy thực phẩm với tên đã cung cấp');
-  const ings = (await parseIngredients(actor, body.ingredients ?? [], f.id)) ?? new Map([[f.id, null]]);
+  const ings = await parseIngredients(actor, body.ingredients ?? [], f.id);
   return tx(async () => {
     const r = await insert('recipes', {
       ...scopeCols(actor), food_id: f.id, created_by: actor.id, name,
-      description: str(body.description) ?? '', html_content: cleanHtml(body.htmlContent),
+      description: str(body.description), html_content: html,
     });
     await saveIngredients(r.id, ings);
     await audit(actor, 'recipe.create', 'recipe', r.id, { name });
@@ -306,17 +340,26 @@ export async function updateRecipe(actor, body) {
     patch.name = n;
   }
   if (body.newDescription !== undefined) {
-    if (typeof body.newDescription !== 'string') fail(400, '00362', 'Vui lòng cung cấp một mô tả mới hợp lệ!');
+    if (typeof body.newDescription !== 'string' || isBlank(body.newDescription)) fail(400, '00362', 'Vui lòng cung cấp một mô tả mới hợp lệ!');
     patch.description = body.newDescription.trim();
   }
   if (body.newHtmlContent !== undefined) {
-    if (typeof body.newHtmlContent !== 'string') fail(400, '00363', 'Vui lòng cung cấp nội dung HTML mới hợp lệ!');
-    patch.html_content = cleanHtml(body.newHtmlContent);
+    const html = typeof body.newHtmlContent === 'string' ? cleanHtml(body.newHtmlContent) : '';
+    if (isBlank(html)) fail(400, '00363', 'Vui lòng cung cấp nội dung HTML mới hợp lệ!');
+    patch.html_content = html;
   }
   const ings = body.newIngredients !== undefined ? await parseIngredients(actor, body.newIngredients, patch.food_id ?? r.food_id) : null;
   const row = await tx(async () => {
     const out = await update('recipes', r.id, patch);
     if (ings) await saveIngredients(r.id, ings);
+    if (out.food_id !== r.food_id) {
+      if (!ings) {
+        // Chỉ đổi nguyên liệu chính: bỏ nguyên liệu chính cũ nếu không ghi lượng, thêm nguyên liệu chính mới.
+        await query('DELETE FROM recipe_ingredients WHERE recipe_id = $1 AND food_id = $2 AND quantity IS NULL', [r.id, r.food_id]);
+        await query('INSERT INTO recipe_ingredients (recipe_id, food_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [r.id, out.food_id]);
+      }
+      await query('UPDATE meal_plans SET food_id = $2 WHERE recipe_id = $1', [r.id, out.food_id]);
+    }
     await audit(actor, 'recipe.update', 'recipe', r.id, { fields: Object.keys(patch) });
     return out;
   });
@@ -327,9 +370,12 @@ export async function deleteRecipe(actor, body) {
   if (isBlank(body.recipeId)) fail(400, '00372', 'Vui lòng cung cấp một ID công thức hợp lệ');
   const r = await recipeById(actor, body.recipeId);
   if (r.created_by !== actor.id && !isLeader(actor)) fail(403, '00017', 'Chỉ người tạo công thức hoặc trưởng nhóm được xóa.');
-  await query('DELETE FROM recipes WHERE id = $1', [r.id]); // meal_plans theo công thức bị xóa theo (CASCADE)
-  await audit(actor, 'recipe.delete', 'recipe', r.id, { name: r.name });
-  return ok('00376', 'Công thức của bạn đã được xóa thành công');
+  return tx(async () => {
+    const plans = await query('DELETE FROM meal_plans WHERE recipe_id = $1 RETURNING id', [r.id]);
+    await query('DELETE FROM recipes WHERE id = $1', [r.id]);
+    await audit(actor, 'recipe.delete', 'recipe', r.id, { name: r.name, deletedMealPlans: plans.length });
+    return ok('00376', 'Công thức của bạn đã được xóa thành công', { deletedMealPlans: plans.length });
+  });
 }
 
 export { findFoodById };

@@ -109,7 +109,7 @@ class _RecipesViewState extends State<_RecipesView> {
                     child: ListTile(
                       leading: NetImage(r.food.imageUrl, icon: Icons.menu_book),
                       title: Text(r.name),
-                      subtitle: Text('${r.description}\nNguyên liệu chính: ${r.food.name}${r.ingredients.isNotEmpty ? ' + ${r.ingredients.length} nguyên liệu' : ''}',
+                      subtitle: Text('${r.description}\nNguyên liệu chính: ${r.food.name}${r.otherIngredients.isNotEmpty ? ' + ${r.otherIngredients.length} nguyên liệu' : ''}',
                           maxLines: 3, overflow: TextOverflow.ellipsis),
                       isThreeLine: true,
                       onTap: () async {

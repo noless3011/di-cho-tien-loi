@@ -19,13 +19,12 @@ class MealRecipeRepository {
     return MealPlan.fromJson(asJson(r.map['plan']));
   }
 
-  Future<MealPlan> updateMealPlan(int mealPlanId, {String? name, String? foodName, String? date, String? meal}) async {
+  Future<MealPlan> updateMealPlan(int mealPlanId, {int? recipeId, String? date, String? period}) async {
     final r = await _api.put('/meal', data: {
       'planId': mealPlanId,
-      if (name != null) 'newName': name,
-      if (foodName != null) 'newFoodName': foodName,
+      if (recipeId != null) 'newRecipeId': recipeId,
       if (date != null) 'newTimestamp': date,
-      if (meal != null) 'newName': meal,
+      if (period != null) 'newName': period,
     });
     return MealPlan.fromJson(asJson(r.map['plan']));
   }

@@ -26,7 +26,7 @@ class _Ing {
   final TextEditingController qty;
 }
 
-/// Tạo/sửa công thức: nguyên liệu chính, mô tả, cách làm (mỗi dòng một bước) và nguyên liệu phụ có định lượng.
+/// Tạo/sửa công thức: nguyên liệu chính, mô tả, cách làm (mỗi dòng một bước) và các nguyên liệu có định lượng.
 class RecipeFormPage extends StatelessWidget {
   const RecipeFormPage({super.key, this.recipe});
   final Recipe? recipe;
@@ -48,10 +48,27 @@ class _FormState extends State<_Form> {
   late final _desc = TextEditingController(text: widget.recipe?.description);
   late final _steps = TextEditingController(text: MealService.htmlToText(widget.recipe?.htmlContent));
   late String? _mainFood = widget.recipe?.food.name;
-  late final List<_Ing> _ings = [
-    for (final i in widget.recipe?.ingredients ?? const <RecipeIngredient>[])
-      _Ing(i.food.name, i.food.unit, i.quantity == null ? '' : fmtQty(i.quantity!).replaceAll(',', '.')),
-  ];
+  late final List<_Ing> _ings = _initialIngredients(widget.recipe);
+
+  /// Nguyên liệu chính luôn đứng đầu danh sách để nhập được lượng cần dùng.
+  static List<_Ing> _initialIngredients(Recipe? r) {
+    if (r == null) return [];
+    String qty(double? q) => q == null ? '' : fmtQty(q).replaceAll(',', '.');
+    return [
+      _Ing(r.food.name, r.food.unit, qty(r.mainQuantity)),
+      for (final i in r.otherIngredients) _Ing(i.food.name, i.food.unit, qty(i.quantity)),
+    ];
+  }
+
+  void _setMainFood(String name, String unit) => setState(() {
+        if (name == _mainFood) return;
+        _ings.removeWhere((i) => i.name == _mainFood);
+        final at = _ings.indexWhere((i) => i.name == name);
+        _ings.insert(0, at < 0 ? _Ing(name, unit, '') : _ings.removeAt(at));
+        _mainFood = name;
+        _foodError = null;
+      });
+
   String? _foodError;
 
   Future<void> _submit() async {
@@ -88,7 +105,7 @@ class _FormState extends State<_Form> {
           InkWell(
             onTap: () async {
               final f = await pickFood(context, title: 'Nguyên liệu chính');
-              if (f != null) setState(() => _mainFood = f.name);
+              if (f != null) _setMainFood(f.name, f.unit.name);
             },
             child: InputDecorator(
               decoration: InputDecoration(labelText: 'Nguyên liệu chính', errorText: _foodError, suffixIcon: const Icon(Icons.search)),
@@ -105,7 +122,7 @@ class _FormState extends State<_Form> {
             decoration: const InputDecoration(labelText: 'Cách làm (mỗi dòng một bước)', alignLabelWithHint: true),
             validator: (v) => Validators.required(v, 'Cách làm'),
           ),
-          SectionTitle('Nguyên liệu khác (${_ings.length})',
+          SectionTitle('Nguyên liệu (${_ings.length})',
               trailing: TextButton.icon(
                 onPressed: () async {
                   final f = await pickFood(context, title: 'Thêm nguyên liệu');
@@ -122,7 +139,7 @@ class _FormState extends State<_Form> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(children: [
-                Expanded(flex: 3, child: Text(i.name)),
+                Expanded(flex: 3, child: Text(i.name == _mainFood ? '${i.name} (chính)' : i.name)),
                 Expanded(
                   flex: 2,
                   child: TextFormField(
@@ -133,7 +150,7 @@ class _FormState extends State<_Form> {
                     validator: (v) => (v == null || v.trim().isEmpty) ? null : Validators.quantity(v),
                   ),
                 ),
-                IconButton(onPressed: () => setState(() => _ings.remove(i)), icon: const Icon(Icons.close)),
+                IconButton(onPressed: i.name == _mainFood ? null : () => setState(() => _ings.remove(i)), icon: const Icon(Icons.close)),
               ]),
             ),
           const SizedBox(height: 16),

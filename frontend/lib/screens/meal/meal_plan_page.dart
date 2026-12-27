@@ -85,19 +85,7 @@ class _MealView extends StatelessWidget {
       floatingActionButton: session.isLeader
           ? AddFab(
               tooltip: 'Lên lịch bữa ăn',
-              onTap: () async {
-                final saved = await showModalBottomSheet<bool>(
-                  context: context,
-                  isScrollControlled: true,
-                  useSafeArea: true,
-                  backgroundColor: AppColor.white,
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.of(context).size.height * 0.8,
-                  ),
-                  builder: (_) => CreateMealPlanModal(date: vm.selectedDate),
-                );
-                if (saved == true) vm.load();
-              },
+              onTap: () => _openPlanModal(context, vm),
             )
           : null,
       body: SafeArea(
@@ -118,6 +106,28 @@ class _MealView extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// Mở biểu mẫu thêm bữa ăn vào ngày đang chọn, hoặc sửa kế hoạch [existing].
+  Future<void> _openPlanModal(
+    BuildContext context,
+    MealPlanViewModel vm, {
+    MealPlan? existing,
+  }) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColor.white,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.8,
+      ),
+      builder: (_) => CreateMealPlanModal(
+        date: existing?.date ?? vm.selectedDate,
+        existing: existing,
+      ),
+    );
+    if (saved == true) vm.load();
   }
 
   Widget _buildHeader(BuildContext context, MealPlanViewModel vm) {
@@ -321,6 +331,9 @@ class _MealView extends StatelessWidget {
                 RecipeDetailPage(recipeId: meal.recipeId!),
               );
             }
+
+          case 'edit':
+            await _openPlanModal(context, vm, existing: meal);
 
           case 'delete':
             if (await confirmDialog(

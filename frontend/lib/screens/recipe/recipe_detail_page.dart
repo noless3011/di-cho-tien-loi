@@ -51,7 +51,8 @@ class _View extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.delete_outline),
             onPressed: () async {
-              if (await confirmDialog(context, title: 'Xóa công thức', message: 'Xóa công thức "${r.name}"?') && context.mounted) {
+              final inUse = r.mealPlanCount > 0 ? '\n\nCông thức đang có trong ${r.mealPlanCount} bữa ăn đã lên lịch. Các bữa ăn này cũng sẽ bị xóa.' : '';
+              if (await confirmDialog(context, title: 'Xóa công thức', message: 'Xóa công thức "${r.name}"?$inUse') && context.mounted) {
                 final ok = await runAction(context, () async {
                   await vm.delete();
                   return true;
@@ -70,8 +71,13 @@ class _View extends StatelessWidget {
                   Text(r.description, style: const TextStyle(fontSize: 15)),
                   if (r.createdByName != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text('Người tạo: ${r.createdByName}', style: const TextStyle(color: AppColor.muted))),
                   const SectionTitle('Nguyên liệu'),
-                  ListTile(dense: true, leading: const Icon(Icons.star, color: AppColor.warning), title: Text('${r.food.name} (nguyên liệu chính)')),
-                  for (final i in r.ingredients)
+                  ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.star, color: AppColor.warning),
+                    title: Text('${r.food.name} (nguyên liệu chính)'),
+                    trailing: r.mainQuantity == null ? null : NumText(fmtQtyUnit(r.mainQuantity!, r.food.unit)),
+                  ),
+                  for (final i in r.otherIngredients)
                     ListTile(
                       dense: true,
                       leading: const Icon(Icons.circle, size: 8),

@@ -51,6 +51,8 @@ class MealPlan {
   final DateTime plannedAt;
   final MealPeriod mealPeriod;
   final FoodRef food;
+
+  /// null = bữa ăn tạo theo thực phẩm, không có công thức.
   final int? recipeId;
 
   factory MealPlan.fromJson(Json j) {
@@ -62,7 +64,7 @@ class MealPlan {
       plannedAt: toDate(j['plannedAt']) ?? DateTime.now(),
       mealPeriod: MealPeriod.of(j['mealPeriod']?.toString()),
       food: FoodRef.fromJson(asJson(j['food'])),
-      recipeId: r == null ? null : toInt(r['id']),
+      recipeId: r?['id'] == null ? null : toInt(r!['id']),
     );
   }
 }
@@ -117,6 +119,7 @@ class Recipe {
     this.createdById,
     this.createdByName,
     this.ingredients = const [],
+    this.mealPlanCount = 0,
   });
 
   final int id;
@@ -129,6 +132,15 @@ class Recipe {
   final int? createdById;
   final String? createdByName;
   final List<RecipeIngredient> ingredients;
+
+  /// Số bữa ăn đã lên lịch dùng công thức này (chỉ có khi xem chi tiết).
+  final int mealPlanCount;
+
+  /// Nguyên liệu ngoài nguyên liệu chính.
+  List<RecipeIngredient> get otherIngredients => ingredients.where((i) => i.food.id != food.id).toList();
+
+  /// Lượng cần của nguyên liệu chính; null = không ghi lượng.
+  double? get mainQuantity => ingredients.where((i) => i.food.id == food.id).firstOrNull?.quantity;
 
   factory Recipe.fromJson(Json j) {
     final by = j['createdBy'] is Map ? asJson(j['createdBy']) : null;
@@ -143,6 +155,7 @@ class Recipe {
       ingredients: asList(
         j['ingredients'],
       ).map(RecipeIngredient.fromJson).toList(),
+      mealPlanCount: toInt(j['mealPlanCount']),
     );
   }
 }
