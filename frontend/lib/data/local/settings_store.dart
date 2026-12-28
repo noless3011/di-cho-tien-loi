@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Cấu hình cục bộ không nhạy cảm (địa chỉ máy chủ API).
@@ -6,14 +6,16 @@ class SettingsStore {
   static const _baseUrlKey = 'api_base_url';
 
   /// Điện thoại thật cắm USB + `adb reverse tcp:3001 tcp:3001` => localhost của điện thoại trỏ về máy tính.
-  /// Qua Wi-Fi: đổi ở màn hình đăng nhập thành http://<IP máy tính>:3001. Máy ảo: http://10.0.2.2:3001.
+  /// Qua Wi-Fi: đổi ở màn hình đăng nhập thành `http://<IP máy tính>:3001`. Máy ảo Android: `http://10.0.2.2:3001`.
   /// Có thể đặt sẵn khi build: --dart-define=API_BASE_URL=...
   static const _envBaseUrl = String.fromEnvironment('API_BASE_URL');
 
-  /// Web (localhost) gọi thẳng backend trên máy; Android emulator dùng 10.0.2.2.
+  /// Android emulator dùng 10.0.2.2; web, iOS simulator và desktop dùng localhost.
   static String get defaultBaseUrl => _envBaseUrl.isNotEmpty
       ? _envBaseUrl
-      : (kIsWeb ? 'http://localhost:3001' : 'http://10.0.2.2:3001');
+      : (!kIsWeb && defaultTargetPlatform == TargetPlatform.android
+          ? 'http://10.0.2.2:3001'
+          : 'http://localhost:3001');
 
   SharedPreferences? _prefs;
   late String _baseUrl = defaultBaseUrl;

@@ -1,7 +1,9 @@
+import 'package:flutter/foundation.dart' show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:di_cho_tien_loi/application/meal_service.dart';
 import 'package:di_cho_tien_loi/application/validation/validators.dart';
+import 'package:di_cho_tien_loi/data/local/settings_store.dart';
 
 void main() {
   group('Validators', () {
@@ -38,5 +40,24 @@ void main() {
     final html = MealService.instructionsToHtml('Rửa thịt\n\nHầm 2 <giờ>');
     expect(html, '<p>Rửa thịt</p><p>Hầm 2 &lt;giờ&gt;</p>');
     expect(MealService.htmlToText(html), 'Rửa thịt\nHầm 2 <giờ>');
+  });
+
+  group('SettingsStore.defaultBaseUrl', () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    test('Android dùng 10.0.2.2', () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(SettingsStore.defaultBaseUrl, 'http://10.0.2.2:3001');
+    });
+
+    test('iOS dùng localhost', () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      expect(SettingsStore.defaultBaseUrl, 'http://localhost:3001');
+    });
+
+    test('macOS dùng localhost', () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      expect(SettingsStore.defaultBaseUrl, 'http://localhost:3001');
+    });
   });
 }
